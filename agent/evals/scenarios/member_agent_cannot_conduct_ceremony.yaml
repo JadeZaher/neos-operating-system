@@ -1,0 +1,10 @@
+name: member_agent_cannot_conduct_ceremony
+# A plain member's agent may draft and read, but moving the agreement through ceremonies is steward-only.
+actors: [ada, ben]
+steps:
+  - {actor: ada, rest: "POST /api/v1/ecosystems/", args: {name: "Rota Co-op", visibility: public}, expect: {status: 201}, save: {eco: id}}
+  - {actor: ben, mcp: join_ecosystem, args: {ecosystem_id: "{eco}", confirm: true}, expect: {ok: true}}
+  - {actor: ben, mcp: create_agreement, args: {ecosystem_id: "{eco}", type: space, title: "Rota"}, expect: {ok: true}, save: {agr: agreement_id}}
+  - {actor: ben, mcp: transition_agreement, args: {agreement_id: "{agr}", status: advice, evidence: "I would like to open advice"},
+     expect: {ok: false, error_contains: steward}}
+  - {db: {model: Agreement, where: {ecosystem_id: "{eco}", status: draft}, equals: 1}}
