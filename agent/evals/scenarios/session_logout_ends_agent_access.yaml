@@ -1,0 +1,10 @@
+name: session_logout_ends_agent_access
+# The agent token is bound to the login session: logging out ends the agent's authority at once.
+actors: [ada]
+steps:
+  - {actor: ada, mcp: list_my_ecosystems, expect: {ok: true, present: ["0.ecosystem_id"]}}
+  - {actor: ada, act: logout, expect: {status: 200}}
+  - {actor: ada, mcp: list_my_ecosystems, expect: {ok: false, error_contains: "session this agent token belongs to has ended"}}
+  - {actor: ada, mcp: create_agreement, args: {ecosystem_id: "00000000-0000-0000-0000-000000000000", type: space, title: "After logout"},
+     expect: {ok: false, error_contains: "session this agent token belongs to has ended"}}
+  - {db: {model: Agreement, where: {title: "After logout"}, equals: 0}}

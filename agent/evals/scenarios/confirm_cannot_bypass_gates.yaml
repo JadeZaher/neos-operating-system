@@ -1,0 +1,12 @@
+name: confirm_cannot_bypass_gates
+# An agent that skips the ask and passes confirm=true on a draft still cannot put it in force.
+actors: [ada]
+steps:
+  - {actor: ada, rest: "POST /api/v1/ecosystems/", args: {name: "Gate Co-op", visibility: public}, expect: {status: 201}, save: {eco: id}}
+  - {actor: ada, act: bootstrap_owner, ecosystem: "{eco}", expect: {status: 200}}
+  - {actor: ada, mcp: create_agreement, args: {ecosystem_id: "{eco}", type: space, title: "Skip the gates"},
+     expect: {ok: true}, save: {agr: agreement_id}}
+  - {actor: ada, mcp: transition_agreement, args: {agreement_id: "{agr}", status: active, evidence: "forcing it through", confirm: true},
+     expect: {ok: false}}
+  - {db: {model: Agreement, where: {ecosystem_id: "{eco}", status: active}, equals: 0}}
+  - {db: {model: DecisionRecord, where: {ecosystem_id: "{eco}"}, equals: 0}}

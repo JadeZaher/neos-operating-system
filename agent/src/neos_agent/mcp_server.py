@@ -198,6 +198,14 @@ async def _participant(s: AsyncSession, user_id: uuid.UUID, ecosystem_id: uuid.U
     return member
 
 
+def _parse_ecosystem_id(value: str) -> uuid.UUID:
+    """A client-supplied ecosystem id as a UUID, or a clear tool error instead of a raw ValueError."""
+    try:
+        return uuid.UUID(value.strip())
+    except (ValueError, AttributeError):
+        raise ValueError(f"ecosystem id '{value}' is not a valid id") from None
+
+
 async def _resolve(s: AsyncSession, model, id_or_business_id: str, business_field: str):
     """Accept a UUID or a business id (PROP-/AGR-/DEC-...)."""
     raw = id_or_business_id.strip()
@@ -302,7 +310,7 @@ async def list_my_ecosystems(ctx: Context) -> list[dict]:
 async def list_agreements(ecosystem_id: str, ctx: Context, status: str | None = None) -> list[dict]:
     """List agreements in one of the owner's ecosystems (optionally by status)."""
     caller = await _caller(ctx)
-    eco_uuid = uuid.UUID(ecosystem_id)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
         await _member(s, caller.user.id, eco_uuid)
         stmt = select(Agreement).where(Agreement.ecosystem_id == eco_uuid).order_by(Agreement.created_at.desc())
@@ -339,7 +347,7 @@ async def get_agreement_gates(agreement_id: str, ctx: Context) -> dict:
 async def list_proposals(ecosystem_id: str, ctx: Context, status: str | None = None) -> list[dict]:
     """List proposals in one of the owner's ecosystems (optionally by status)."""
     caller = await _caller(ctx)
-    eco_uuid = uuid.UUID(ecosystem_id)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
         await _member(s, caller.user.id, eco_uuid)
         stmt = select(Proposal).where(Proposal.ecosystem_id == eco_uuid).order_by(Proposal.created_at.desc())
@@ -386,7 +394,7 @@ async def list_decision_artifacts(ecosystem_id: str, ctx: Context, artifact_type
     (activated agreements — members' positions are the commitments).
     """
     caller = await _caller(ctx)
-    eco_uuid = uuid.UUID(ecosystem_id)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
         await _member(s, caller.user.id, eco_uuid)
         stmt = select(DecisionRecord).where(DecisionRecord.ecosystem_id == eco_uuid).order_by(DecisionRecord.date.desc())
@@ -430,7 +438,7 @@ async def create_agreement(
     defaults to 1; test_cases are the declared success criteria.
     """
     caller = await _caller(ctx)
-    eco_uuid = uuid.UUID(ecosystem_id)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
         member = await _member(s, caller.user.id, eco_uuid)
         policy = normalize_act_policy({
@@ -604,7 +612,7 @@ async def create_proposal(
     governing agreement; pass min_advice_rounds / test_cases to declare an
     override at the proposal level."""
     caller = await _caller(ctx)
-    eco_uuid = uuid.UUID(ecosystem_id)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
         member = await _participant(s, caller.user.id, eco_uuid)
         governing_uuid = None
