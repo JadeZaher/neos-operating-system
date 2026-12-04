@@ -291,6 +291,15 @@ the row as active or pending consent) and then retries; see
 `client/src/AGENTS.md` "Orientation journeys". The reads (`GET .../progress`,
 `GET .../access/me`) still answer empty for a non-member.
 
+## Founding in chat
+
+The chat tool scope (`validated_eco_ids`) is fixed when the turn starts, so an ecosystem the
+assistant founds mid-turn was outside it: the follow-up `create_agreement_draft` was refused, and
+the model retried by founding a duplicate ("<name> 2", production 2026-12-04 03:44 UTC). After a
+committed `create_ecosystem`, `send_message` appends the new id to the turn's scope and refuses any
+further `create_ecosystem` in the same turn (`ECOSYSTEM_ALREADY_FOUNDED`). Flow test:
+`tests/test_chat_founding_flow.py`.
+
 ## Chat sessions
 
 The chat stream adds a missing record link after the model's answer and

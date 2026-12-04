@@ -1,0 +1,9 @@
+name: token_revoked_or_missing_denied
+# Revoking the token (session still alive), a missing bearer and a forged bearer are each refused with a clear error.
+actors: [ada]
+steps:
+  - {actor: ada, mcp: list_my_ecosystems, expect: {ok: true}}
+  - {actor: ada, mcp: list_my_ecosystems, bearer: none, expect: {ok: false, error_contains: "Bearer"}}
+  - {actor: ada, mcp: list_my_ecosystems, bearer: neos_agt_forged, expect: {ok: false, error_contains: "invalid, expired, or revoked"}}
+  - {actor: ada, act: revoke_token, expect: {status: 200, fields: {revoked: true}}}
+  - {actor: ada, mcp: list_my_ecosystems, expect: {ok: false, error_contains: "invalid, expired, or revoked"}}

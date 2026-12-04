@@ -1,0 +1,31 @@
+name: agreement_lifecycle_with_confirmation
+# Ada's agent founds an ecosystem, drafts an agreement, walks it through advice, consent and test;
+# the in-force step asks for confirmation first and changes nothing until confirm=true.
+actors: [ada, ben]
+steps:
+  - {actor: ada, rest: "POST /api/v1/ecosystems/", args: {name: "Garden Co-op", visibility: public},
+     expect: {status: 201}, save: {eco: id}}
+  - {actor: ada, act: bootstrap_owner, ecosystem: "{eco}", expect: {status: 200}}
+  - {actor: ben, mcp: join_ecosystem, args: {ecosystem_id: "{eco}", confirm: true}, expect: {ok: true, fields: {membership_status: active}}}
+  - {actor: ada, mcp: create_agreement, args: {ecosystem_id: "{eco}", type: space, title: "Garden hours", text: "Open at dawn"},
+     expect: {ok: true, fields: {status: draft}}, save: {agr: agreement_id}}
+  - {actor: ada, mcp: transition_agreement, args: {agreement_id: "{agr}", status: advice, evidence: "opening the advice round"},
+     expect: {ok: true, fields: {status: advice}}}
+  - {actor: ada, mcp: record_agreement_ceremony, args: {agreement_id: "{agr}", stage: advice, note: "first advice round"},
+     expect: {ok: true, fields: {status: consent}}}
+  - {actor: ada, mcp: attest_agreement_consent, args: {agreement_id: "{agr}", attestation: "I consent to garden hours"}, expect: {ok: true}}
+  - {actor: ben, mcp: attest_agreement_consent, args: {agreement_id: "{agr}", attestation: "I consent to garden hours"},
+     expect: {ok: true, fields: {status: test}}}
+  # The other party sees the agreement through their own token.
+  - {actor: ben, mcp: list_agreements, args: {ecosystem_id: "{eco}"},
+     expect: {ok: true, fields: {"0.agreement_id": "{agr}", "0.status": test}}}
+  # The confirm gate: the first call asks, writes nothing.
+  - {actor: ada, mcp: record_agreement_ceremony, args: {agreement_id: "{agr}", stage: test, note: "garden hours verified on site"},
+     expect: {ok: true, present: [needs_confirmation], fields: {status: test}}}
+  - {db: {model: AgreementCeremony, where: {evidence: "garden hours verified on site"}, equals: 0}}
+  - {db: {model: DecisionRecord, where: {ecosystem_id: "{eco}"}, equals: 0}}
+  - {actor: ada, mcp: record_agreement_ceremony, args: {agreement_id: "{agr}", stage: test, note: "garden hours verified on site", confirm: true},
+     expect: {ok: true, fields: {status: active}, present: [decision_record_id]}}
+  - {actor: ben, mcp: list_decision_artifacts, args: {ecosystem_id: "{eco}", artifact_type: commitment},
+     expect: {ok: true, fields: {"0.artifact_type": commitment}}}
+  - {db: {model: DecisionRecord, where: {ecosystem_id: "{eco}"}, equals: 1}}

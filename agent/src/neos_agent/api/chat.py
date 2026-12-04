@@ -1322,6 +1322,7 @@ async def send_message(request: Request):
             unresolved_signatures: set[str] = set()
             unresolved_lookups = 0
             lookup_stopped = False
+            founded_this_turn: str | None = None  # see api/AGENTS.md "Founding in chat"
             support_review_retry_used = False
 
             if current_skill:
@@ -1571,6 +1572,10 @@ async def send_message(request: Request):
                         )):
                             lookup_stopped = True
                             result = {"success": False, "code": "LOOKUP_NEEDS_CLARIFICATION", "error": _LOOKUP_STOP_MESSAGE}
+                        elif tool_name == "create_ecosystem" and founded_this_turn:
+                            result = {"success": False, "code": "ECOSYSTEM_ALREADY_FOUNDED", "error": (
+                                f"This turn already founded '{founded_this_turn}'. Do not create another ecosystem; "
+                                f"pass ecosystem='{founded_this_turn}' to act in it.")}
                         elif db_factory:
                             async with db_factory() as db:
                                 # Always a list: an empty scope fails closed instead of reading every ecosystem.
@@ -1579,6 +1584,10 @@ async def send_message(request: Request):
                                 if result.get("success"):
                                     await db.commit()
                                     await broadcast_committed(db)
+                                    if tool_name == "create_ecosystem":
+                                        # The founder may act in the new ecosystem for the rest of this turn.
+                                        founded_this_turn = result["data"]["name"]
+                                        validated_eco_ids.append(result["data"]["id"])
                         else:
                             result = {"success": False, "error": "Database unavailable"}
                     except Exception:

@@ -1,0 +1,11 @@
+name: bad_ecosystem_reference_writes_nothing
+# Unknown, malformed and foreign ecosystem references are refused and leave no agreement rows behind.
+actors: [ada, cara]
+steps:
+  - {actor: ada, rest: "POST /api/v1/ecosystems/", args: {name: "Private Co-op", visibility: private}, expect: {status: 201}, save: {eco: id}}
+  - {actor: ada, mcp: create_agreement, args: {ecosystem_id: "11111111-1111-1111-1111-111111111111", type: space, title: "Ghost agreement"},
+     expect: {ok: false, error_contains: "not a member"}}
+  - {actor: cara, mcp: create_agreement, args: {ecosystem_id: "{eco}", type: space, title: "Ghost agreement"},
+     expect: {ok: false, error_contains: "not a member"}}
+  - {actor: cara, mcp: list_agreements, args: {ecosystem_id: "{eco}"}, expect: {ok: false, error_contains: "not a member"}}
+  - {db: {model: Agreement, where: {title: "Ghost agreement"}, equals: 0}}

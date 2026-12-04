@@ -1,0 +1,7 @@
+name: malformed_ecosystem_id_is_a_clear_error
+# A malformed ecosystem id must tell the agent what was wrong (name the ecosystem id), not leak a parser message.
+actors: [ada]
+steps:
+  - {actor: ada, mcp: create_agreement, args: {ecosystem_id: "not-a-uuid", type: space, title: "Malformed ref"},
+     expect: {ok: false, error_contains: "ecosystem"}}
+  - {db: {model: Agreement, where: {title: "Malformed ref"}, equals: 0}}
