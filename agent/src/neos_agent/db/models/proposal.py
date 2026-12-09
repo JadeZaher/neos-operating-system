@@ -40,6 +40,7 @@ class Proposal(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_proposals_ecosystem_id", "ecosystem_id"),
         Index("ix_proposals_proposer_member_id", "proposer_member_id"),
+        UniqueConstraint("ecosystem_id", "room_idempotency_key", name="uq_proposals_eco_room_idempotency"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -90,6 +91,23 @@ class Proposal(TimestampMixin, Base):
     )
     # proposed_change as it stood when a steward confirmed ratification; registering copies this, never the live text.
     ratified_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Wave 1-2: Bridge Rooms quarantine, structured templates, and RFC 7282 Rough Consensus sub-state
+    from_room: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    room_ref: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    room_thread_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    room_file_version_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    room_about: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    room_idempotency_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    room_accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    template_id: Mapped[Optional[uuid.UUID]] = mapped_column(GUID(), nullable=True)
+    template_answers: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    rough_consensus_called_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    rough_consensus_caller_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        GUID(), ForeignKey("members.id", ondelete="SET NULL"), nullable=True
+    )
+    rough_consensus_rationale: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    rough_consensus_confirm_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     ecosystem: Mapped[Ecosystem] = relationship(back_populates="proposals")
     advice_logs: Mapped[list[AdviceLog]] = relationship(back_populates="proposal")

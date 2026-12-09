@@ -214,24 +214,22 @@ def find_sections(content):
     return sections
 
 
-def validate_sections(content):
-    """Validate mandatory sections (C-L) exist with substantive content.
+def validate_sections(content, mandatory_sections=None):
+    """Validate mandatory sections exist with substantive content.
 
-    Sections A (Structural Problem) and B (Domain Scope) are optional in
-    SKILL.md after the Phase 2 split — they belong in a sibling
-    RATIONALE.md file. They are still parsed when present, but their
-    absence is not an error.
+    When `mandatory_sections` is None, checks sections C-L when a sibling
+    RATIONALE.md supplies A-B, or all sections A-L for standalone SKILL.md files.
 
     Substantive = at least 3 non-empty, non-comment lines OR 30+ words.
     Returns a list of error strings that name the missing/empty section.
     """
     errors = []
     sections = find_sections(content)
+    required = MANDATORY_SECTIONS if mandatory_sections is None else mandatory_sections
 
     for letter, title in REQUIRED_SECTIONS:
         if sections.get(letter) is None:
-            # A and B are optional in SKILL.md — they live in RATIONALE.md.
-            if letter not in MANDATORY_SECTIONS:
+            if letter not in required:
                 continue
             errors.append(
                 f"Missing section '{letter}. {title}' -- add a header like '## {letter}. {title}' with content"
@@ -246,9 +244,7 @@ def validate_sections(content):
         total_words = sum(len(ln.split()) for ln in substantive)
 
         if len(substantive) < 3 and total_words < 30:
-            # Insufficient-content errors only apply to mandatory sections.
-            # A and B can be empty stubs without being a validation failure.
-            if letter not in MANDATORY_SECTIONS:
+            if letter not in required:
                 continue
             errors.append(
                 f"Section '{letter}. {title}' has insufficient content "
@@ -307,7 +303,7 @@ def validate_line_count(content):
 # --- Core Validation Orchestrator ---
 
 def validate_file(filepath, verbose=False):
-    """Validate a single SKILL.md file. Returns (passed: bool, errors: list[str]).
+    """Validate a single SKILL.md file (and sibling RATIONALE.md when present). Returns (passed: bool, errors: list[str]).
 
     When verbose=True, prints a check-by-check trace to stdout showing both
     passing and failing checks.
@@ -317,6 +313,16 @@ def validate_file(filepath, verbose=False):
             content = f.read()
     except (IOError, OSError) as e:
         return False, [f"Cannot read file: {e}"]
+
+    rationale_content = ""
+    rationale_path = os.path.join(os.path.dirname(filepath), "RATIONALE.md")
+    has_rationale = os.path.basename(filepath) == "SKILL.md" and os.path.isfile(rationale_path)
+    if has_rationale:
+        try:
+            with open(rationale_path, "r", encoding="utf-8") as rf:
+                rationale_content = rf.read()
+        except (IOError, OSError) as e:
+            return False, [f"Cannot read RATIONALE.md: {e}"]
 
     all_errors = []
 
@@ -347,19 +353,24 @@ def validate_file(filepath, verbose=False):
 
     if verbose:
         print("    [check] Required sections (A-L)...")
-    section_errors = validate_sections(content)
+    if has_rationale:
+        section_errors = validate_sections(content, mandatory_sections=MANDATORY_SECTIONS)
+        section_errors.extend(validate_sections(rationale_content, mandatory_sections={"A", "B"}))
+    else:
+        section_errors = validate_sections(content, mandatory_sections={letter for letter, _ in REQUIRED_SECTIONS})
     all_errors.extend(section_errors)
     _report("Sections A-L", section_errors, "All 12 sections present with substantive content")
 
+    walkthrough_target = rationale_content if has_rationale else content
     if verbose:
         print("    [check] OmniOne walkthrough...")
-    walk_errors = validate_walkthrough(content)
+    walk_errors = validate_walkthrough(walkthrough_target)
     all_errors.extend(walk_errors)
     _report("OmniOne walkthrough", walk_errors, "OmniOne walkthrough section found")
 
     if verbose:
         print("    [check] Stress-test scenarios...")
-    stress_errors = validate_stress_tests(content)
+    stress_errors = validate_stress_tests(walkthrough_target)
     all_errors.extend(stress_errors)
     _report("Stress-test scenarios", stress_errors, "All 7 stress-test scenarios found")
 
@@ -406,9 +417,9 @@ def _print_result(filepath, passed, errors):
 
 # --- Cross-Reference Validation ---
 
-# Pattern to match references like "the agreement-creation skill" or "per agreement-creation"
+# Pattern to match explicit skill citations like "the agreement-creation skill" or "invoke(s) agreement-creation"
 _SKILL_REF_PATTERN = re.compile(
-    r"(?:the\s+|per\s+|from\s+|via\s+|using\s+|see\s+|invoke[sd]?\s+)([a-z][a-z0-9-]+(?:-[a-z0-9]+)+)\b",
+    r"(?:\b([a-z][a-z0-9-]+(?:-[a-z0-9]+)+)\s+skill\b|\bskill\s+([a-z][a-z0-9-]+(?:-[a-z0-9]+)+)\b)",
     re.IGNORECASE,
 )
 
@@ -420,7 +431,7 @@ def _extract_skill_name_from_path(filepath):
 
 
 def _load_skill_metadata(filepath):
-    """Load frontmatter and body text from a SKILL.md file.
+    """Load frontmatter and prose body text from a SKILL.md file.
 
     Returns (frontmatter_dict, body_text) or (None, None) on error.
     """
@@ -431,10 +442,17 @@ def _load_skill_metadata(filepath):
         return None, None
 
     frontmatter, errors = parse_frontmatter(content)
+    lines = content.split("\n")
+    delimiters = [i for i, line in enumerate(lines) if line.strip() == "---"]
+    body = "\n".join(lines[delimiters[1] + 1 :]) if len(delimiters) >= 2 else content
     if errors:
-        return None, content
+        return None, body
 
-    return frontmatter, content
+    return frontmatter, body
+
+
+# Modifiers (hyphenated adverbs/adjectives) that commonly precede "skill" in prose rather than naming a skill.
+_NON_SKILL_PHRASE_RE = re.compile(r"(?:-eligible|-based|-focused|-oriented|-driven|-specific|-related|-compatible|-level|ly)$", re.IGNORECASE)
 
 
 def cross_reference_check(path):
@@ -505,10 +523,16 @@ def cross_reference_check(path):
     for dir_name, data in sorted(skill_data.items()):
         refs = set()
         for match in _SKILL_REF_PATTERN.finditer(data["body"]):
-            ref_name = match.group(1).lower()
-            # Only flag if it looks like a skill name (has hyphens, multi-word)
-            if ref_name != dir_name and ref_name != data["name"]:
+            ref_name = (match.group(1) or match.group(2) or "").lower()
+            # Only flag if it looks like a skill name (has hyphens, multi-word, not an adjective/adverb modifier)
+            if ref_name and ref_name != dir_name and ref_name != data["name"] and not _NON_SKILL_PHRASE_RE.search(ref_name):
                 refs.add(ref_name)
+
+        # Also recognize bare known skill names mentioned with word boundaries in body text
+        body_lower = data["body"].lower()
+        for known in all_known_names:
+            if known != dir_name and known != data["name"] and re.search(rf"\b{re.escape(known)}\b", body_lower):
+                refs.add(known)
 
         body_refs[dir_name] = refs
 

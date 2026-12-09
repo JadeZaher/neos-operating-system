@@ -1281,6 +1281,22 @@ async def send_message(request: Request):
 
             # Append rich session context (user, page, URL params)
             session_ctx = _build_session_context(page_context, member)
+            if page_context and validated_eco_ids and not support_context:
+                try:
+                    from neos_agent.services.route_facts import build_route_facts
+
+                    scoped_uuids = [uuid.UUID(eid) for eid in validated_eco_ids]
+                    async with request.app.ctx.db() as facts_db:
+                        route_facts = await build_route_facts(
+                            facts_db,
+                            page_context,
+                            ecosystem_ids=scoped_uuids,
+                            caller_member_id=getattr(member, "id", None),
+                        )
+                    if route_facts:
+                        session_ctx = f"{session_ctx}\n{route_facts}" if session_ctx else route_facts
+                except Exception:
+                    logger.debug("Route facts lookup skipped", exc_info=True)
             known_records = await _refresh_references(
                 request, member, saved_state.get("known_records") or [], validated_eco_ids,
             ) if not support_context else []

@@ -15,7 +15,7 @@ import datetime as _dt
 
 from sanic import Blueprint, json
 from sanic.request import Request
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from neos_agent.db.models import (
@@ -24,8 +24,12 @@ from neos_agent.db.models import (
     Agreement,
     ConsentParticipant,
     ConsentRecord,
+    GovernanceHealthAudit,
     Member,
     Proposal,
+    ProposalAlternative,
+    ProposalTemperaturePoll,
+    ProposalTemplate,
     TestReport,
     TestSuccessCriterion,
 )
@@ -37,17 +41,22 @@ from neos_agent.api.policy import (
     can_participate,
     can_register_agreement,
     can_set_advice_deadline,
+    is_active_member_in,
     is_consent_pending_in,
     is_proposal_author,
+    is_steward_in,
 )
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.services.dates import aoe_today  # G-Maint: the one date rule
 from neos_agent.services.act_gates import (
     MANAGE_DENIED,
     ActOutcome,
+    address_consent_objection,
+    call_rough_consensus,
     consent_position,
     current_position,
     created_after_newest,
+    flag_unheard_power,
     normalize_act_policy,
     proposal_gate_status,
     proposal_next_moves,
@@ -101,8 +110,153 @@ def _escape_like(value: str) -> str:
 SELF_ADVICE_DENIED = "The proposer gathers advice and cannot advise their own proposal"
 ADVICE_CLOSED = "Advice can only be given while the proposal is in advice"
 TEST_CLOSED = "Test reports can only be filed while the proposal is in test"
-# ProposalForm offers exactly these; see api/AGENTS.md "One gate vocabulary".
-DECISION_TYPES = ("consent", "consensus")
+# ProposalForm offers these ACT decision modes; see api/AGENTS.md "One gate vocabulary".
+DECISION_TYPES = ("consent", "consensus", "rough_consensus")
+TEMPERATURE_SIGNALS = ("strong_support", "can_live_with", "concern")
+ALTERNATIVE_STATUSES = ("open", "integrated", "selected", "declined")
+
+GENESIS_PLAN_TEMPLATE_SLUG = "genesis-plan"
+GENESIS_PLAN_TEMPLATE_FIELDS = [
+    {"key": "problem_or_opportunity", "label": "What problem or opportunity does this address?", "required": True},
+    {"key": "proposed_solution", "label": "What is the proposed change or solution?", "required": True},
+    {"key": "affected_domain", "label": "Which domain or circle is affected?", "required": True},
+    {"key": "impacted_parties", "label": "Who is impacted and how were they consulted?", "required": True},
+    {"key": "alignment_with_agreements", "label": "How does this align with or amend existing agreements?", "required": True},
+    {"key": "resources_and_stewardship", "label": "What resources, roles, or stewardship are needed?", "required": False},
+    {"key": "success_criteria", "label": "How will we test and measure whether this works?", "required": True},
+]
+
+
+def _utcnow() -> _dt.datetime:
+    return _dt.datetime.now(_dt.UTC).replace(tzinfo=None)
+
+
+async def _caller_member_ids(session, request: Request) -> list[uuid.UUID]:
+    """All Member IDs owned by the authenticated user (for room-draft author visibility)."""
+    user = getattr(request.ctx, "user", None)
+    if user is not None:
+        ids = list((await session.execute(
+            select(Member.id).where(Member.user_id == user.id)
+        )).scalars().all())
+        if ids:
+            return ids
+    member = getattr(request.ctx, "member", None)
+    return [member.id] if member is not None else []
+
+
+def _apply_room_quarantine(stmt, caller_member_ids: list[uuid.UUID]):
+    """Centralized room-draft quarantine: unaccepted room drafts are visible ONLY to their author."""
+    if caller_member_ids:
+        return stmt.where(or_(
+            Proposal.from_room.is_(False),
+            Proposal.room_accepted_at.is_not(None),
+            Proposal.proposer_member_id.in_(caller_member_ids),
+        ))
+    return stmt.where(or_(
+        Proposal.from_room.is_(False),
+        Proposal.room_accepted_at.is_not(None),
+    ))
+
+
+async def _get_visible_proposal_or_404(session, request: Request, proposal_id: uuid.UUID, *, options=()):
+    """Load a scoped proposal and enforce room-draft quarantine (404 to non-authors until accepted)."""
+    proposal = await get_scoped_or_404(
+        session, request, Proposal, proposal_id, options=options, label="Proposal",
+    )
+    if proposal.from_room and proposal.room_accepted_at is None:
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        if caller is None or proposal.proposer_member_id != caller.id:
+            raise ApiError(404, "Proposal not found")
+    return proposal
+
+
+async def _ensure_genesis_plan_template(session, ecosystem_id: uuid.UUID) -> ProposalTemplate:
+    """Seed the built-in 7-question 'genesis-plan' template for `ecosystem_id` on demand."""
+    existing = await session.scalar(
+        select(ProposalTemplate).where(
+            ProposalTemplate.ecosystem_id == ecosystem_id,
+            ProposalTemplate.slug == GENESIS_PLAN_TEMPLATE_SLUG,
+        )
+    )
+    if existing is not None:
+        return existing
+    tpl = ProposalTemplate(
+        id=uuid.uuid4(),
+        ecosystem_id=ecosystem_id,
+        slug=GENESIS_PLAN_TEMPLATE_SLUG,
+        name="Genesis Plan Proposal",
+        proposal_type="policy",
+        description="Structured 7-question Genesis Plan template for clear, testable ecosystem proposals.",
+        fields=list(GENESIS_PLAN_TEMPLATE_FIELDS),
+        is_active=True,
+    )
+    session.add(tpl)
+    await session.flush()
+    return tpl
+
+
+async def _validate_template_answers(
+    session,
+    ecosystem_id: uuid.UUID,
+    template_id: uuid.UUID | None,
+    template_answers: dict | None,
+) -> tuple[uuid.UUID | None, dict | None]:
+    if template_id is None:
+        return None, template_answers if isinstance(template_answers, dict) else None
+    tpl = await session.scalar(
+        select(ProposalTemplate).where(
+            ProposalTemplate.id == template_id,
+            ProposalTemplate.ecosystem_id == ecosystem_id,
+            ProposalTemplate.is_active.is_(True),
+        )
+    )
+    if tpl is None:
+        raise ApiError(400, "Proposal template not found or inactive in this ecosystem")
+    if not isinstance(template_answers, dict):
+        raise ApiError(400, "template_answers must be a JSON object when template_id is provided")
+    missing = []
+    for field_def in (tpl.fields or []):
+        if isinstance(field_def, dict) and field_def.get("required"):
+            key = field_def.get("key")
+            val = template_answers.get(key)
+            if val is None or (isinstance(val, str) and not val.strip()):
+                missing.append(key)
+    if missing:
+        raise ApiError(
+            400,
+            f"Missing required template answers: {', '.join(missing)}",
+            {"missing_fields": missing},
+        )
+    return tpl.id, template_answers
+
+
+def _serialize_template(t: ProposalTemplate) -> dict:
+    return {
+        "id": str(t.id),
+        "ecosystem_id": str(t.ecosystem_id),
+        "slug": t.slug,
+        "name": t.name,
+        "proposal_type": t.proposal_type,
+        "description": t.description,
+        "fields": list(t.fields or []),
+        "is_active": t.is_active,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    }
+
+
+def _serialize_alternative(alt: ProposalAlternative, author_name: str | None = None) -> dict:
+    return {
+        "id": str(alt.id),
+        "ecosystem_id": str(alt.ecosystem_id),
+        "proposal_id": str(alt.proposal_id),
+        "author_member_id": str(alt.author_member_id),
+        "author_name": author_name,
+        "title": alt.title,
+        "proposed_change": alt.proposed_change,
+        "rationale": alt.rationale,
+        "status": alt.status,
+        "created_at": alt.created_at.isoformat() if alt.created_at else None,
+    }
 # Agreements a proposal may be governed by or amend: those in force.
 IN_FORCE_AGREEMENT_STATUSES = ("active", "under_review")
 # Members decide on the text from consent on; see api/AGENTS.md "ACT integrity (G-ACT)".
@@ -407,6 +561,20 @@ async def _proposal_detail_payload(session, proposal: Proposal, caller: Member |
         {"id": str(member.id), "display_name": member.display_name}
         for member in (await ratification_confirmers(session, proposal) if proposal.status == "test" else [])
     ]
+    payload["from_room"] = bool(getattr(proposal, "from_room", False))
+    payload["room_accepted_at"] = proposal.room_accepted_at.isoformat() if proposal.room_accepted_at else None
+    payload["template_id"] = str(proposal.template_id) if proposal.template_id else None
+    payload["template_answers"] = proposal.template_answers
+    payload["rough_consensus_called_at"] = (
+        proposal.rough_consensus_called_at.isoformat() if proposal.rough_consensus_called_at else None
+    )
+    payload["rough_consensus_caller_id"] = (
+        str(proposal.rough_consensus_caller_id) if proposal.rough_consensus_caller_id else None
+    )
+    payload["rough_consensus_rationale"] = proposal.rough_consensus_rationale
+    payload["rough_consensus_confirm_ends_at"] = (
+        proposal.rough_consensus_confirm_ends_at.isoformat() if proposal.rough_consensus_confirm_ends_at else None
+    )
     return payload
 
 
@@ -428,7 +596,7 @@ async def _validate_linked_agreement(session, proposal_ecosystem_id: uuid.UUID, 
 def _validate_decision_type(decision_type: str | None) -> None:
     """Only the modes the engine applies; the old advice/autocratic labels decided nothing."""
     if decision_type is not None and decision_type not in DECISION_TYPES:
-        raise ApiError(400, "Decision type must be consent or consensus", {"allowed": list(DECISION_TYPES)})
+        raise ApiError(400, "Decision type must be consent, consensus, or rough_consensus", {"allowed": list(DECISION_TYPES)})
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +617,7 @@ async def list_proposals(request: Request):
     async with request.app.ctx.db() as session:
         stmt = select(Proposal).order_by(Proposal.created_at.desc())
         stmt = _apply_filters(stmt, request, get_ecosystem_ids(request))
+        stmt = _apply_room_quarantine(stmt, await _caller_member_ids(session, request))
         total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         proposals = (await session.execute(stmt.offset(page.offset).limit(page.per_page))).scalars().all()
 
@@ -466,8 +635,8 @@ async def list_proposals(request: Request):
 async def get_proposal(request: Request, proposal_id: uuid.UUID):
     """GET /api/v1/proposals/:id -- Proposal detail with nested relationships, gates and caller standing."""
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(
-            session, request, Proposal, proposal_id, options=_detail_options(), label="Proposal",
+        proposal = await _get_visible_proposal_or_404(
+            session, request, proposal_id, options=_detail_options(),
         )
         caller = await caller_in(session, request, proposal.ecosystem_id)
         return json(await _proposal_detail_payload(session, proposal, caller))
@@ -506,6 +675,19 @@ async def create_proposal(request: Request):
         # else (proposing on their behalf) and defaults to the caller's name.
         author = await caller_in(session, request, create_req.ecosystem_id)
         proposer_text = (create_req.proposer or "").strip() or (author.display_name if author else None)
+        raw_template_id = body.get("template_id")
+        parsed_template_id = None
+        if raw_template_id not in (None, ""):
+            try:
+                parsed_template_id = uuid.UUID(str(raw_template_id))
+            except ValueError:
+                raise ApiError(400, "template_id must be a valid UUID") from None
+        validated_tpl_id, validated_tpl_answers = await _validate_template_answers(
+            session, create_req.ecosystem_id, parsed_template_id, body.get("template_answers"),
+        )
+        raw_act_policy = body.get("act_policy") if isinstance(body.get("act_policy"), dict) else (
+            create_req.act_policy.model_dump() if create_req.act_policy else None
+        )
         proposal = Proposal(
             id=uuid.uuid4(),
             ecosystem_id=create_req.ecosystem_id,
@@ -526,9 +708,11 @@ async def create_proposal(request: Request):
             advice_deadline=create_req.advice_deadline,
             # Gates stay undeclared (NULL) unless the request declares them —
             # undeclared proposals inherit from the governing agreement.
-            act_policy=normalize_act_policy(create_req.act_policy.model_dump()) if create_req.act_policy else None,
+            act_policy=normalize_act_policy(raw_act_policy) if raw_act_policy is not None else None,
             governing_agreement_id=create_req.governing_agreement_id,
             amends_agreement_id=create_req.amends_agreement_id,
+            template_id=validated_tpl_id,
+            template_answers=validated_tpl_answers,
         )
         session.add(proposal)
         await session.commit()
@@ -552,7 +736,7 @@ async def update_proposal(request: Request, proposal_id: uuid.UUID):
         raise ApiError(400, f"Invalid request: {e}") from None
 
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         if not can_manage_proposal(caller, proposal):
             raise ApiError(403, MANAGE_DENIED)
@@ -569,10 +753,24 @@ async def update_proposal(request: Request, proposal_id: uuid.UUID):
             raise ApiError(409, PROPOSAL_LOCKED, {"status": proposal.status})
         _validate_decision_type(update_req.decision_type)
         if "act_policy" in body:
-            update_data["act_policy"] = (
-                normalize_act_policy(update_req.act_policy.model_dump())
-                if update_req.act_policy else None
+            raw_act = body.get("act_policy") if isinstance(body.get("act_policy"), dict) else (
+                update_req.act_policy.model_dump() if update_req.act_policy else None
             )
+            update_data["act_policy"] = normalize_act_policy(raw_act) if raw_act is not None else None
+        if "template_id" in body or "template_answers" in body:
+            raw_tid = body.get("template_id", proposal.template_id)
+            parsed_tid = None
+            if raw_tid not in (None, ""):
+                try:
+                    parsed_tid = raw_tid if isinstance(raw_tid, uuid.UUID) else uuid.UUID(str(raw_tid))
+                except ValueError:
+                    raise ApiError(400, "template_id must be a valid UUID") from None
+            answers = body.get("template_answers", proposal.template_answers)
+            validated_tid, validated_answers = await _validate_template_answers(
+                session, proposal.ecosystem_id, parsed_tid, answers,
+            )
+            update_data["template_id"] = validated_tid
+            update_data["template_answers"] = validated_answers
         for name, label in (("governing_agreement_id", "Governing agreement"),
                             ("amends_agreement_id", "Amended agreement")):
             if name not in body:
@@ -615,10 +813,13 @@ async def transition_status(request: Request, proposal_id: uuid.UUID):
     new_status = move_req.status
 
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         current = proposal.status
         outcome = await transition_proposal(session, proposal, to=new_status, caller=caller, note=move_req.note)
+        # Opening a room-draft proposal for advice ends quarantine so the ecosystem can see it.
+        if proposal.from_room and proposal.room_accepted_at is None and outcome.status != "draft":
+            proposal.room_accepted_at = _utcnow()
         await session.commit()
 
         logger.info("Proposal %s status: %s -> %s", proposal_id, current, outcome.status)
@@ -635,7 +836,7 @@ async def get_advice(request: Request, proposal_id: uuid.UUID):
     Returns JSON: {"advice_logs": [...]}
     """
     async with request.app.ctx.db() as session:
-        await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        await _get_visible_proposal_or_404(session, request, proposal_id)
         stmt = (
             select(AdviceLog)
             .where(AdviceLog.proposal_id == proposal_id)
@@ -668,7 +869,7 @@ async def submit_advice(request: Request, proposal_id: uuid.UUID):
         raise ApiError(400, "Advice text is required")
 
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         # A row here must be active (403 CONSENT_PENDING for a pending one); no row keeps the shared-ecosystem path.
         await require_participant(session, proposal, caller, row_optional=True)
@@ -738,7 +939,7 @@ async def get_consent(request: Request, proposal_id: uuid.UUID):
     Returns JSON: {"consent_records": [...]}
     """
     async with request.app.ctx.db() as session:
-        await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        await _get_visible_proposal_or_404(session, request, proposal_id)
         stmt = (
             select(ConsentRecord)
             .where(ConsentRecord.proposal_id == proposal_id)
@@ -768,7 +969,7 @@ async def submit_consent(request: Request, proposal_id: uuid.UUID):
         raise ApiError(400, f"Invalid request: {e}") from None
 
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         # The caller's own row in the proposal's ecosystem (can_participate, 403 otherwise; no shared-ecosystem fallback).
         record, outcome = await record_consent_position(
@@ -787,7 +988,7 @@ async def withdraw_consent(request: Request, proposal_id: uuid.UUID):
     The row stays in the record as "withdrawn". Returns JSON: ConsentRecordSchema plus gates and auto_transitions.
     """
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         record, outcome = await withdraw_consent_position(session, proposal, member=caller)
         await session.commit()
@@ -810,7 +1011,7 @@ async def get_test_reports(request: Request, proposal_id: uuid.UUID):
     Returns JSON: {"test_reports": [...]}
     """
     async with request.app.ctx.db() as session:
-        await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        await _get_visible_proposal_or_404(session, request, proposal_id)
         stmt = (
             select(TestReport)
             .where(TestReport.proposal_id == proposal_id)
@@ -837,7 +1038,7 @@ async def submit_test_report(request: Request, proposal_id: uuid.UUID):
         raise ApiError(400, f"Invalid request: {e}") from None
 
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         await require_participant(session, proposal, caller, row_optional=True)  # as advice: a pending row is 403
         if proposal.status != "test":
@@ -887,13 +1088,478 @@ async def register_agreement(request: Request, proposal_id: uuid.UUID):
     Returns JSON: ProposalDetail with `registered_agreement`, 201.
     """
     async with request.app.ctx.db() as session:
-        proposal = await get_scoped_or_404(session, request, Proposal, proposal_id, label="Proposal")
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
         caller = await caller_in(session, request, proposal.ecosystem_id)
         agreement = await register_ratified_proposal(session, proposal, caller=caller)
         await session.commit()
         logger.info("Proposal %s registered as agreement %s", proposal_id, agreement.agreement_id)
         proposal = await _reload_for_detail(session, proposal_id)
         return json(await _proposal_detail_payload(session, proposal, caller), status=201)
+
+
+# ---------------------------------------------------------------------------
+# Wave 2: Structured Templates, Counter-Proposals, Humming, & RFC 7282 Rough Consensus
+# ---------------------------------------------------------------------------
+
+
+@proposals_api_bp.get("/templates")
+@authenticated
+async def list_proposal_templates(request: Request):
+    """GET /api/v1/proposals/templates -- List structured proposal templates (seeds 'genesis-plan' on demand)."""
+    eco_ids = get_ecosystem_ids(request)
+    eco_param = request.args.get("ecosystem_id")
+    if eco_param:
+        try:
+            target_eco = uuid.UUID(eco_param)
+        except ValueError:
+            raise ApiError(400, "ecosystem_id must be a valid UUID") from None
+        if target_eco not in eco_ids:
+            raise ApiError(403, "Access denied to this ecosystem")
+        target_ecos = [target_eco]
+    else:
+        target_ecos = list(eco_ids)
+
+    async with request.app.ctx.db() as session:
+        for eco_id in target_ecos:
+            await _ensure_genesis_plan_template(session, eco_id)
+        await session.commit()
+
+        stmt = (
+            select(ProposalTemplate)
+            .where(ProposalTemplate.ecosystem_id.in_(target_ecos), ProposalTemplate.is_active.is_(True))
+            .order_by(ProposalTemplate.created_at.asc())
+        ) if target_ecos else select(ProposalTemplate).where(ProposalTemplate.id.is_(None))
+        templates = (await session.execute(stmt)).scalars().all()
+
+    return json({"items": [_serialize_template(t) for t in templates], "total": len(templates)})
+
+
+@proposals_api_bp.post("/templates")
+@authenticated
+async def create_proposal_template(request: Request):
+    """POST /api/v1/proposals/templates -- Create a structured proposal template for an ecosystem."""
+    body = request.json or {}
+    raw_eco = body.get("ecosystem_id")
+    if not raw_eco:
+        raise ApiError(400, "ecosystem_id is required")
+    try:
+        eco_id = uuid.UUID(str(raw_eco))
+    except ValueError:
+        raise ApiError(400, "ecosystem_id must be a valid UUID") from None
+
+    slug = (body.get("slug") or "").strip().lower()
+    name = (body.get("name") or "").strip()
+    proposal_type = (body.get("proposal_type") or "policy").strip()
+    fields = body.get("fields")
+    if not slug or not name:
+        raise ApiError(400, "slug and name are required")
+    if not isinstance(fields, list) or not fields:
+        raise ApiError(400, "fields must be a non-empty list of question definitions")
+
+    async with request.app.ctx.db() as session:
+        if eco_id not in get_ecosystem_ids(request):
+            raise ApiError(403, "Access denied to this ecosystem")
+        caller = await caller_in(session, request, eco_id)
+        if not is_steward_in(caller, eco_id):
+            raise ApiError(403, "Only an ecosystem steward can create proposal templates")
+        existing = await session.scalar(
+            select(ProposalTemplate).where(
+                ProposalTemplate.ecosystem_id == eco_id,
+                ProposalTemplate.slug == slug,
+            )
+        )
+        if existing is not None:
+            raise ApiError(409, f"A template with slug '{slug}' already exists in this ecosystem")
+        tpl = ProposalTemplate(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_id,
+            slug=slug,
+            name=name,
+            proposal_type=proposal_type,
+            description=(body.get("description") or "").strip() or None,
+            fields=fields,
+            is_active=True,
+        )
+        session.add(tpl)
+        await session.commit()
+        payload = _serialize_template(tpl)
+
+    return json(payload, status=201)
+
+
+@proposals_api_bp.get("/<proposal_id:uuid>/alternatives")
+@authenticated
+async def list_alternatives(request: Request, proposal_id: uuid.UUID):
+    """GET /api/v1/proposals/:id/alternatives -- List counter-proposals."""
+    async with request.app.ctx.db() as session:
+        await _get_visible_proposal_or_404(session, request, proposal_id)
+        rows = (await session.execute(
+            select(ProposalAlternative, Member.display_name)
+            .outerjoin(Member, Member.id == ProposalAlternative.author_member_id)
+            .where(ProposalAlternative.proposal_id == proposal_id)
+            .order_by(ProposalAlternative.created_at.asc())
+        )).all()
+    items = [_serialize_alternative(alt, name) for alt, name in rows]
+    return json({"items": items, "total": len(items)})
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/alternatives")
+@authenticated
+async def create_alternative(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/alternatives -- Propose a structured counter-proposal during advice or consent."""
+    body = request.json or {}
+    title = (body.get("title") or "").strip()
+    proposed_change = (body.get("proposed_change") or "").strip()
+    rationale = (body.get("rationale") or "").strip()
+    if not title or not proposed_change or not rationale:
+        raise ApiError(400, "title, proposed_change, and rationale are required")
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        await require_participant(session, proposal, caller)
+        if proposal.status not in ("advice", "consent"):
+            raise ApiError(409, "Alternatives can only be proposed during advice or consent", {"status": proposal.status})
+
+        alt = ProposalAlternative(
+            id=uuid.uuid4(),
+            ecosystem_id=proposal.ecosystem_id,
+            proposal_id=proposal.id,
+            author_member_id=caller.id,
+            title=title,
+            proposed_change=proposed_change,
+            rationale=rationale,
+            status="open",
+        )
+        session.add(alt)
+        await session.commit()
+        payload = _serialize_alternative(alt, caller.display_name)
+
+    return json(payload, status=201)
+
+
+@proposals_api_bp.route("/<proposal_id:uuid>/alternatives/<alt_id:uuid>", methods=["PATCH", "PUT"])
+@authenticated
+async def update_alternative_status(request: Request, proposal_id: uuid.UUID, alt_id: uuid.UUID):
+    """PATCH/PUT /api/v1/proposals/:id/alternatives/:alt_id -- Mark an alternative integrated, selected, or declined."""
+    body = request.json or {}
+    new_status = (body.get("status") or "").strip().lower()
+    if new_status not in ALTERNATIVE_STATUSES:
+        raise ApiError(400, f"status must be one of: {', '.join(ALTERNATIVE_STATUSES)}", {"allowed": list(ALTERNATIVE_STATUSES)})
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        if not can_manage_proposal(caller, proposal):
+            raise ApiError(403, MANAGE_DENIED)
+        alt = await session.scalar(
+            select(ProposalAlternative).where(
+                ProposalAlternative.id == alt_id,
+                ProposalAlternative.proposal_id == proposal.id,
+            )
+        )
+        if alt is None:
+            raise ApiError(404, "Proposal alternative not found")
+        alt.status = new_status
+        await session.commit()
+        author_name = await session.scalar(select(Member.display_name).where(Member.id == alt.author_member_id))
+        payload = _serialize_alternative(alt, author_name)
+
+    return json(payload, status=200)
+
+
+@proposals_api_bp.get("/<proposal_id:uuid>/temperature")
+@authenticated
+async def get_temperature_poll(request: Request, proposal_id: uuid.UUID):
+    """GET /api/v1/proposals/:id/temperature -- Informational async temperature check ('humming')."""
+    async with request.app.ctx.db() as session:
+        await _get_visible_proposal_or_404(session, request, proposal_id)
+        rows = (await session.execute(
+            select(ProposalTemperaturePoll, Member.display_name)
+            .outerjoin(Member, Member.id == ProposalTemperaturePoll.member_id)
+            .where(ProposalTemperaturePoll.proposal_id == proposal_id)
+            .order_by(ProposalTemperaturePoll.created_at.asc())
+        )).all()
+
+    counts = {sig: 0 for sig in TEMPERATURE_SIGNALS}
+    entries = []
+    for poll, name in rows:
+        if poll.signal in counts:
+            counts[poll.signal] += 1
+        entries.append({
+            "id": str(poll.id),
+            "member_id": str(poll.member_id),
+            "member_name": name,
+            "signal": poll.signal,
+            "note": poll.note,
+            "updated_at": poll.updated_at.isoformat() if poll.updated_at else None,
+        })
+
+    return json({
+        "informational_only": True,
+        "notice": "Temperature polling is the start of a conversation, not a vote; it never passes ACT gates.",
+        "counts": counts,
+        "total": len(entries),
+        "entries": entries,
+    })
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/temperature")
+@authenticated
+async def submit_temperature_poll(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/temperature -- Record or update a non-binding temperature signal ('humming')."""
+    body = request.json or {}
+    signal = (body.get("signal") or "").strip().lower()
+    if signal not in TEMPERATURE_SIGNALS:
+        raise ApiError(
+            400,
+            f"signal must be one of: {', '.join(TEMPERATURE_SIGNALS)}",
+            {"allowed": list(TEMPERATURE_SIGNALS)},
+        )
+    note = (body.get("note") or "").strip() or None
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        await require_participant(session, proposal, caller)
+
+        existing = await session.scalar(
+            select(ProposalTemperaturePoll).where(
+                ProposalTemperaturePoll.proposal_id == proposal.id,
+                ProposalTemperaturePoll.member_id == caller.id,
+            )
+        )
+        if existing is None:
+            existing = ProposalTemperaturePoll(
+                id=uuid.uuid4(),
+                ecosystem_id=proposal.ecosystem_id,
+                proposal_id=proposal.id,
+                member_id=caller.id,
+                signal=signal,
+                note=note,
+            )
+            session.add(existing)
+        else:
+            existing.signal = signal
+            existing.note = note
+        # Strictly informational: NEVER triggers transition_proposal or gate advancement!
+        await session.commit()
+
+        payload = {
+            "id": str(existing.id),
+            "proposal_id": str(proposal.id),
+            "member_id": str(caller.id),
+            "signal": existing.signal,
+            "note": existing.note,
+            "informational_only": True,
+        }
+
+    return json(payload, status=201)
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/objections/address")
+@authenticated
+async def address_objection_endpoint(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/objections/address -- Substantively address a reasoned objection (RFC 7282)."""
+    body = request.json or {}
+    raw_member_id = body.get("objector_member_id") or body.get("member_id")
+    parsed_member_id = None
+    if raw_member_id not in (None, ""):
+        try:
+            parsed_member_id = uuid.UUID(str(raw_member_id))
+        except ValueError:
+            raise ApiError(400, "objector_member_id must be a valid UUID") from None
+
+    how_addressed = body.get("how_addressed") or body.get("resolution") or ""
+    accommodation_status = body.get("accommodation_status") or ""
+    objector_name = body.get("objector") or body.get("objector_name")
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        addressed = await address_consent_objection(
+            session,
+            proposal,
+            caller=caller,
+            how_addressed=how_addressed,
+            accommodation_status=accommodation_status,
+            objector_member_id=parsed_member_id,
+            objector_name=objector_name,
+        )
+        await session.commit()
+        gates = await proposal_gate_status(session, proposal)
+        payload = {
+            "id": str(addressed.id),
+            "objector": addressed.objector,
+            "objection": addressed.objection,
+            "how_addressed": addressed.resolution,
+            "accommodation_status": addressed.accommodation_status,
+            "gates": gates,
+        }
+
+    return json(payload, status=201)
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/call-rough-consensus")
+@authenticated
+async def call_rough_consensus_endpoint(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/call-rough-consensus -- Non-author Consensus Caller opens the 48h confirm window."""
+    body = request.json or {}
+    rationale = body.get("rationale") or ""
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        await call_rough_consensus(session, proposal, caller=caller, rationale=rationale)
+        await session.commit()
+        proposal = await _reload_for_detail(session, proposal.id)
+        return json(await _proposal_detail_payload(session, proposal, caller), status=200)
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/unheard-power-flag")
+@authenticated
+async def unheard_power_flag_endpoint(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/unheard-power-flag -- Overruled objector flags unheard_power_flag=True."""
+    body = request.json or {}
+    note = body.get("note")
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        entry = await flag_unheard_power(session, proposal, member=caller, note=note)
+        await session.commit()
+
+    return json(entry, status=200)
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/appeal")
+@authenticated
+async def file_or_cosign_appeal(request: Request, proposal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/appeal -- Initiate or co-sign a 2-member SafeguardTrigger appeal hold."""
+    body = request.json or {}
+    reason = (body.get("reason") or "").strip()
+    if len(reason) < 10:
+        raise ApiError(400, "Appeal reason must be at least 10 characters")
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        await require_participant(session, proposal, caller)
+
+        # Look for an existing pending/open appeal on this proposal
+        audits = (await session.execute(
+            select(GovernanceHealthAudit).where(
+                GovernanceHealthAudit.ecosystem_id == proposal.ecosystem_id,
+                GovernanceHealthAudit.trigger_type == "safeguard_trigger",
+            )
+        )).scalars().all()
+        existing = None
+        for audit in audits:
+            ts = audit.triggered_safeguards
+            if isinstance(ts, dict) and str(ts.get("proposal_id")) == str(proposal.id) and audit.status in ("pending_cosign", "open"):
+                existing = audit
+                break
+
+        if existing is None:
+            appeal = GovernanceHealthAudit(
+                id=uuid.uuid4(),
+                ecosystem_id=proposal.ecosystem_id,
+                audit_id=f"APPEAL-{uuid.uuid4().hex[:8].upper()}",
+                audit_date=_dt.date.today(),
+                auditor=caller.display_name,
+                auditor_ids=[str(caller.id)],
+                audit_scope=f"proposal:{proposal.id}",
+                trigger_type="safeguard_trigger",
+                status="pending_cosign",
+                findings=reason,
+                triggered_safeguards={
+                    "kind": "rough_consensus_appeal",
+                    "proposal_id": str(proposal.id),
+                    "appellants": [str(caller.id)],
+                    "reasons": [{"member_id": str(caller.id), "reason": reason}],
+                },
+            )
+            session.add(appeal)
+            await session.commit()
+            return json({
+                "appeal_id": str(appeal.id),
+                "audit_id": appeal.audit_id,
+                "status": appeal.status,
+                "appellants": [str(caller.id)],
+                "hold_active": False,
+            }, status=201)
+
+        ts = dict(existing.triggered_safeguards or {})
+        appellants = list(ts.get("appellants") or [])
+        if str(caller.id) not in appellants:
+            appellants.append(str(caller.id))
+            reasons = list(ts.get("reasons") or [])
+            reasons.append({"member_id": str(caller.id), "reason": reason})
+            ts["appellants"] = appellants
+            ts["reasons"] = reasons
+            existing.triggered_safeguards = ts
+            existing.auditor_ids = appellants
+            if len(appellants) >= 2:
+                existing.status = "open"
+        await session.commit()
+        return json({
+            "appeal_id": str(existing.id),
+            "audit_id": existing.audit_id,
+            "status": existing.status,
+            "appellants": appellants,
+            "hold_active": existing.status == "open" and len(appellants) >= 2,
+        }, status=200)
+
+
+@proposals_api_bp.post("/<proposal_id:uuid>/appeal/<appeal_id:uuid>/resolve")
+@authenticated
+async def resolve_appeal(request: Request, proposal_id: uuid.UUID, appeal_id: uuid.UUID):
+    """POST /api/v1/proposals/:id/appeal/:appeal_id/resolve -- Independent steward resolves a SafeguardTrigger appeal."""
+    body = request.json or {}
+    resolution = (body.get("resolution") or "").strip()
+    outcome = (body.get("outcome") or "dismissed").strip().lower()
+    if len(resolution) < 10:
+        raise ApiError(400, "Resolution explanation must be at least 10 characters")
+    if outcome not in ("upheld", "dismissed"):
+        raise ApiError(400, "outcome must be 'upheld' or 'dismissed'")
+
+    async with request.app.ctx.db() as session:
+        proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
+        caller = await caller_in(session, request, proposal.ecosystem_id)
+        if not is_steward_in(caller, proposal.ecosystem_id):
+            raise ApiError(403, "Only an ecosystem steward can resolve a safeguard appeal")
+        if is_proposal_author(caller, proposal) or caller.id == proposal.rough_consensus_caller_id:
+            raise ApiError(403, "An independent steward (not the proposer or consensus caller) must resolve the appeal")
+
+        appeal = await session.scalar(
+            select(GovernanceHealthAudit).where(
+                GovernanceHealthAudit.id == appeal_id,
+                GovernanceHealthAudit.ecosystem_id == proposal.ecosystem_id,
+            )
+        )
+        if appeal is None:
+            raise ApiError(404, "Appeal not found")
+
+        ts = dict(appeal.triggered_safeguards or {})
+        ts["resolution"] = resolution
+        ts["outcome"] = outcome
+        ts["resolved_by_member_id"] = str(caller.id)
+        ts["resolved_at"] = _utcnow().isoformat()
+        appeal.triggered_safeguards = ts
+        appeal.status = "resolved"
+        if outcome == "upheld":
+            proposal.rough_consensus_called_at = None
+            proposal.rough_consensus_caller_id = None
+            proposal.rough_consensus_rationale = None
+            proposal.rough_consensus_confirm_ends_at = None
+        await session.commit()
+
+    return json({
+        "appeal_id": str(appeal.id),
+        "status": appeal.status,
+        "outcome": outcome,
+        "resolution": resolution,
+    }, status=200)
 
 
 _GATE_FIELDS = ("act_policy", "governing_agreement_id", "amends_agreement_id", "decision_type")

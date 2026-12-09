@@ -1300,9 +1300,9 @@ _EXPLAINERS["audit"] = _explain_audit
 
 from neos_agent.api.policy import can_manage_onboarding, can_move_member  # noqa: E402
 from neos_agent.db.course_models import Quiz, QuizResult  # noqa: E402
-from neos_agent.db.models import JourneyMap, UserJourneyProgress  # noqa: E402
+from neos_agent.db.models import JourneyMap, QuizAssignment, UserJourneyProgress  # noqa: E402
 from neos_agent.services.agreement_consent import missing_agreement_consents  # noqa: E402
-from neos_agent.services.join_gates import quiz_attempt_complete  # noqa: E402
+from neos_agent.services.join_gates import join_gate_summary, quiz_attempt_complete  # noqa: E402
 
 NEWCOMER_DAYS = 30  # a member's first month: orientation and the entry quiz are offered in the queue
 ROUTES.setdefault("newcomer", "/members")  # the record of a newcomer item is a member row
@@ -1310,17 +1310,17 @@ _JOIN_WHY = "Consenting to its membership agreements is what makes you an active
 
 
 def _newcomer_item(row: Member, *, action: str, title: str, what: str, why: str, ecosystem: str | None, clock: Clock,
-                   link_to: str, part: str | None = None) -> dict:
+                   link_to: str, part: str | None = None, due=None, overdue: bool | None = None) -> dict:
     """A queue item about a membership row; `link_to` is the page that acts on it."""
     item = _item("newcomer", row, action=action, title=title, what=what, why=why, ecosystem=ecosystem, clock=clock,
-                 part=part)
+                 part=part, due=due, overdue=overdue)
     item["link"] = link_to
     return item
 
 
 @item_source(("newcomer", 2))
 async def joining_items(session, scope: QueueScope) -> list[dict]:
-    """The caller's own pending memberships: one item per agreement left to consent to, else "finish joining"."""
+    """The caller's own pending memberships: agreements, entry quizzes, repair notices, or "finish joining"."""
     rows = [row for row in (await session.execute(select(Member).where(
         Member.user_id == scope.user_id, Member.current_status == "pending_consent",
     ).order_by(Member.created_at))).scalars() if scope.wanted is None or row.ecosystem_id in scope.wanted]
@@ -1329,12 +1329,29 @@ async def joining_items(session, scope: QueueScope) -> list[dict]:
     for row in rows:
         ecosystem = names.get(row.ecosystem_id)
         missing = await missing_agreement_consents(session, row.id, row.ecosystem_id, "ecosystem")
+        gates = await join_gate_summary(session, ecosystem_id=row.ecosystem_id, member=row, user_id=scope.user_id)
         for agreement in missing:
             items.append(_newcomer_item(
                 row, action="consent_to_join", part=str(agreement.id), title=f"Consent to {agreement.title}",
                 what=f"Read and consent to {agreement.title} to finish joining {ecosystem}.", why=_JOIN_WHY,
                 ecosystem=ecosystem, clock=scope.clock, link_to=link("agreement", agreement.id)))
-        if not missing:
+        for quiz in gates["required_quizzes"]:
+            if quiz["status"] == "required":
+                verb = "Complete" if quiz.get("completion_mode") == "completion" else "Pass"
+                items.append(_newcomer_item(
+                    row, action="take_entry_quiz", part=str(quiz["id"]), title=f"Take {quiz['title']}",
+                    what=f"{verb} {quiz['title']} to finish joining {ecosystem}.",
+                    why="This ecosystem requires completing its entry quiz before your membership becomes active.",
+                    ecosystem=ecosystem, clock=scope.clock,
+                    link_to=f"/quiz/take/{quiz['id']}?returnTo=%2Fwelcome%2Fconsent&ecosystem={row.ecosystem_id}"))
+            elif quiz["status"] == "unavailable":
+                items.append(_newcomer_item(
+                    row, action="entry_quiz_unavailable", part=str(quiz["id"]),
+                    title=f"Entry quiz unavailable: {quiz['title']}",
+                    what=f"{quiz['title']} needs steward repair before you can finish joining {ecosystem}.",
+                    why="Ask a steward to publish or repair this entry quiz.",
+                    ecosystem=ecosystem, clock=scope.clock, link_to="/welcome/consent"))
+        if not missing and gates["eligible"]:
             items.append(_newcomer_item(
                 row, action="finish_joining", title=f"Finish joining {ecosystem}",
                 what="Nothing is left to consent to: check your membership to become active.", why=_JOIN_WHY,
@@ -1344,20 +1361,33 @@ async def joining_items(session, scope: QueueScope) -> list[dict]:
 
 @item_source(("newcomer", 2))
 async def stuck_newcomer_items(session, scope: QueueScope) -> list[dict]:
-    """Stewards step in only when a newcomer is stuck: pending with nothing left to consent to (owner decision)."""
+    """Stewards step in only when a newcomer is stuck with nothing left to complete, or an entry quiz needs repair."""
     stewarded = {ecosystem_id: row for ecosystem_id, row in scope.callers.items()
                  if can_manage_onboarding(row, ecosystem_id)}  # FX-Onboard: founders included, as the Newcomers list
     if not stewarded:
         return []
     items: list[dict] = []
+    seen_repairs: set[tuple[uuid.UUID, str]] = set()
     for row in (await session.execute(select(Member).where(
         Member.ecosystem_id.in_(list(stewarded)), Member.current_status == "pending_consent",
     ).order_by(Member.created_at))).scalars():
         if not can_move_member(stewarded[row.ecosystem_id], row):
             continue
-        if await missing_agreement_consents(session, row.id, row.ecosystem_id, "ecosystem"):
-            continue  # consenting activates them by itself; nothing for a steward to do
+        gates = await join_gate_summary(session, ecosystem_id=row.ecosystem_id, member=row, user_id=row.user_id)
         ecosystem = scope.names.get(row.ecosystem_id)
+        for quiz in gates["required_quizzes"]:
+            if quiz["status"] == "unavailable" and (row.ecosystem_id, quiz["id"]) not in seen_repairs:
+                seen_repairs.add((row.ecosystem_id, quiz["id"]))
+                items.append(_newcomer_item(
+                    row, action="repair_entry_quiz", part=str(quiz["id"]),
+                    title=f"Repair entry quiz: {quiz['title']}",
+                    what=f"{quiz['title']} is blocking newcomers in {ecosystem} because it is unpublished or misconfigured.",
+                    why="Publish or repair this entry quiz in Manage quizzes so newcomers can finish joining.",
+                    ecosystem=ecosystem, clock=scope.clock, link_to="/quiz/manage"))
+        if await missing_agreement_consents(session, row.id, row.ecosystem_id, "ecosystem"):
+            continue  # consenting activates them by itself; nothing for a steward to confirm
+        if not gates["eligible"]:
+            continue  # newcomer still has required quizzes or broken quiz gate to resolve before steward confirmation
         items.append(_newcomer_item(
             row, action="confirm_membership", title=f"Confirm {row.display_name}'s membership",
             what=f"{row.display_name} is waiting to join {ecosystem} with nothing left to consent to.",
@@ -1381,13 +1411,19 @@ async def first_month_items(session, scope: QueueScope) -> list[dict]:
         JourneyMap.ecosystem_id.in_(eco_ids), JourneyMap.is_active.is_(True)))).all())
     oriented = set((await session.scalars(select(UserJourneyProgress.member_id).where(
         UserJourneyProgress.member_id.in_(row_ids), UserJourneyProgress.status == "complete"))).all())
-    entry_quizzes = {quiz.ecosystem_id: quiz for quiz in (await session.scalars(select(Quiz).where(
-        Quiz.ecosystem_id.in_(eco_ids), Quiz.is_entry_quiz.is_(True), Quiz.is_published.is_(True),
-    ).order_by(Quiz.created_at))).all()}
+    entry_quizzes_by_eco: dict[uuid.UUID, list[Quiz]] = {}
+    for quiz in (await session.scalars(select(Quiz).where(
+        Quiz.ecosystem_id.in_(eco_ids),
+        Quiz.is_entry_quiz.is_(True),
+        Quiz.is_published.is_(True),
+        Quiz.domain_id.is_(None),
+        Quiz.team_id.is_(None),
+    ).order_by(Quiz.created_at))).all():
+        entry_quizzes_by_eco.setdefault(quiz.ecosystem_id, []).append(quiz)
     # quiz_attempt_complete: a verified pass, or a verified ungraded questionnaire (is_passed stays null).
     completed: set[tuple] = set()
-    if entry_quizzes:
-        by_id = {quiz.id: quiz for quiz in entry_quizzes.values()}
+    by_id = {quiz.id: quiz for quizzes in entry_quizzes_by_eco.values() for quiz in quizzes}
+    if by_id:
         attempts = (await session.execute(select(
             QuizResult.member_id, QuizResult.quiz_id, QuizResult.is_passed, QuizResult.completion_verified,
         ).where(QuizResult.member_id.in_(row_ids), QuizResult.quiz_id.in_(list(by_id))))).all()
@@ -1403,14 +1439,73 @@ async def first_month_items(session, scope: QueueScope) -> list[dict]:
                 what=f"Take the orientation journey to learn how {ecosystem} works.",
                 why="New members get to know the ecosystem's ethos and ways of working in their first month.",
                 ecosystem=ecosystem, clock=scope.clock, link_to=f"/orientation/{row.ecosystem_id}"))
-        quiz = entry_quizzes.get(row.ecosystem_id)
-        if quiz is not None and (row.id, quiz.id) not in completed:
-            items.append(_newcomer_item(
-                row, action="take_entry_quiz", part=str(quiz.id), title=f"Take {quiz.title}",
-                what=f"{ecosystem}'s entry quiz checks what the orientation covered.",
-                why=("Take it after you finish the orientation journey: it asks about what the journey covers. "
-                     if orienting else "") + "Its stewards chose this quiz for newcomers.",
-                ecosystem=ecosystem, clock=scope.clock, link_to=f"/quiz/take/{quiz.id}"))
+        for quiz in entry_quizzes_by_eco.get(row.ecosystem_id, ()):
+            if (row.id, quiz.id) not in completed:
+                items.append(_newcomer_item(
+                    row, action="take_entry_quiz", part=str(quiz.id), title=f"Take {quiz.title}",
+                    what=f"{ecosystem}'s entry quiz checks what the orientation covered.",
+                    why=("Take it after you finish the orientation journey: it asks about what the journey covers. "
+                         if orienting else "") + "Its stewards chose this quiz for newcomers.",
+                    ecosystem=ecosystem, clock=scope.clock,
+                    link_to=f"/quiz/take/{quiz.id}?returnTo=%2Fdashboard&ecosystem={row.ecosystem_id}"))
+    return items
+
+
+@item_source(("newcomer", 2))
+async def assigned_quiz_items(session, scope: QueueScope) -> list[dict]:
+    """Quizzes explicitly assigned to active members, excluding ecosystem entry quizzes already emitted by first_month_items."""
+    if not scope.callers:
+        return []
+    members_by_id = {row.id: row for row in scope.callers.values()}
+    row_ids = list(members_by_id)
+    since = scope.clock.now - _dt.timedelta(days=NEWCOMER_DAYS)
+    first_month_entry_ecos = {
+        row.ecosystem_id for row in scope.callers.values()
+        if row.created_at is not None and _dates.naive_utc(row.created_at) >= since
+    }
+    first_month_quiz_ids = {
+        quiz.id for quiz in (await session.scalars(select(Quiz).where(
+            Quiz.ecosystem_id.in_(list(first_month_entry_ecos)),
+            Quiz.is_entry_quiz.is_(True),
+            Quiz.is_published.is_(True),
+            Quiz.domain_id.is_(None),
+            Quiz.team_id.is_(None),
+        ))).all()
+    } if first_month_entry_ecos else set()
+    rows = (await session.execute(
+        select(QuizAssignment, Quiz)
+        .join(Quiz, Quiz.id == QuizAssignment.quiz_id)
+        .where(
+            QuizAssignment.member_id.in_(row_ids),
+            QuizAssignment.status == "assigned",
+            Quiz.is_published.is_(True),
+        )
+        .order_by(QuizAssignment.due_date.asc().nullslast(), QuizAssignment.created_at.asc())
+    )).all()
+    if not rows:
+        return []
+    by_id = {quiz.id: quiz for _, quiz in rows}
+    attempts = (await session.execute(select(
+        QuizResult.member_id, QuizResult.quiz_id, QuizResult.is_passed, QuizResult.completion_verified,
+    ).where(QuizResult.member_id.in_(row_ids), QuizResult.quiz_id.in_(list(by_id))))).all()
+    completed = {(member_id, quiz_id) for member_id, quiz_id, is_passed, verified in attempts
+                 if quiz_attempt_complete(by_id[quiz_id], is_passed=is_passed, completion_verified=verified)}
+    items: list[dict] = []
+    for assignment, quiz in rows:
+        member = members_by_id.get(assignment.member_id)
+        if member is None or (member.id, quiz.id) in completed:
+            continue
+        if member.ecosystem_id in first_month_entry_ecos and quiz.id in first_month_quiz_ids:
+            continue
+        ecosystem = scope.names.get(member.ecosystem_id)
+        due = assignment.due_date.date() if isinstance(assignment.due_date, _dt.datetime) else assignment.due_date
+        items.append(_newcomer_item(
+            member, action="take_assigned_quiz", part=str(quiz.id), title=f"Complete {quiz.title}",
+            what=f"Take {quiz.title} assigned to you in {ecosystem}.",
+            why="A steward assigned this learning check to you.",
+            ecosystem=ecosystem, clock=scope.clock,
+            link_to=f"/quiz/take/{quiz.id}?returnTo=%2Fdashboard&ecosystem={member.ecosystem_id}",
+            due=due))
     return items
 
 
@@ -1544,4 +1639,174 @@ async def exchange_collaboration_items(session, scope: QueueScope) -> list[dict]
                     why=("Its review date has passed: record a review with the next review date, or end it as "
                          "completed or dissolved with a reason."),
                     ecosystem=scope.names.get(eco), clock=scope.clock, due=collab.review_date))
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: quarantined room drafts, unresolved lets_talk walkthrough questions,
+# and optional skipped_unlinked AZOA entitlements.
+# ---------------------------------------------------------------------------
+
+from neos_agent.db.models import (  # noqa: E402
+    AzoaEcosystemConfig as _AzoaEcosystemConfig,
+    AzoaEnforcementOutbox as _AzoaEnforcementOutbox,
+)
+
+ROUTES.setdefault("azoa_entitlement", "/settings")
+
+
+@item_source(("proposal", 2))
+async def room_draft_items(session, scope: QueueScope) -> list[dict]:
+    """Author-only quarantined room drafts waiting to be accepted into NEOS or discarded."""
+    if not scope.callers:
+        return []
+    member_ids = [row.id for row in scope.callers.values()]
+    rows = (await session.execute(
+        select(Proposal).where(
+            Proposal.ecosystem_id.in_(list(scope.callers)),
+            Proposal.from_room.is_(True),
+            Proposal.room_accepted_at.is_(None),
+            Proposal.status == "draft",
+            Proposal.proposer_member_id.in_(member_ids),
+        ).order_by(Proposal.created_at)
+    )).scalars().all()
+    items: list[dict] = []
+    for prop in rows:
+        items.append(_item(
+            "proposal", prop,
+            action="accept_room_draft",
+            what="Review and accept this room draft into NEOS, or discard it",
+            why="It was promoted from a linked room and stays private to you until you accept it as a NEOS draft.",
+            title=prop.title,
+            key=prop.proposal_id,
+            ecosystem=scope.names.get(prop.ecosystem_id),
+            clock=scope.clock,
+            overdue=False,
+        ))
+    return items
+
+
+@item_source(("agreement", 3))
+async def lets_talk_consent_items(session, scope: QueueScope) -> list[dict]:
+    """Unresolved 'lets_talk' agreement consent questions for newcomers and ecosystem stewards."""
+    items: list[dict] = []
+
+    # 1. Caller's own unresolved lets_talk questions (pending_consent or active memberships)
+    my_members = [
+        row for row in (await session.execute(
+            select(Member).where(
+                Member.user_id == scope.user_id,
+                Member.current_status.in_(("pending_consent", "active")),
+            )
+        )).scalars()
+        if scope.wanted is None or row.ecosystem_id in scope.wanted
+    ]
+    my_member_ids = {row.id for row in my_members}
+    if my_member_ids:
+        my_names = await ecosystem_names(session, {row.ecosystem_id for row in my_members})
+        my_rows = (await session.execute(
+            select(AgreementMemberConsent, Agreement)
+            .join(Agreement, Agreement.id == AgreementMemberConsent.agreement_id)
+            .where(
+                AgreementMemberConsent.member_id.in_(list(my_member_ids)),
+                AgreementMemberConsent.consent_stance == "lets_talk",
+                AgreementMemberConsent.talk_resolved_at.is_(None),
+                AgreementMemberConsent.agreement_version == Agreement.version,
+            )
+            .order_by(AgreementMemberConsent.attested_at.asc())
+        )).all()
+        for consent, agr in my_rows:
+            note = _clip(consent.talk_note, 140) if consent.talk_note else "your question"
+            items.append(_item(
+                "agreement", agr,
+                action="lets_talk_question",
+                part=str(consent.id),
+                title=agr.title,
+                key=agr.agreement_id,
+                what=f"Finish talking through {agr.title} and record your consent",
+                why=f"You asked a question (“{note}”). Once a steward answers, record 'yes' to continue.",
+                ecosystem=my_names.get(agr.ecosystem_id),
+                clock=scope.clock,
+                overdue=False,
+            ))
+
+    # 2. Steward follow-ups for unresolved lets_talk questions from other members
+    stewarded_ecos = [
+        eco_id for eco_id, row in scope.callers.items()
+        if can_manage_onboarding(row, eco_id) or can_administer_ecosystem(row, eco_id)
+    ]
+    if stewarded_ecos:
+        steward_rows = (await session.execute(
+            select(AgreementMemberConsent, Agreement, Member)
+            .join(Agreement, Agreement.id == AgreementMemberConsent.agreement_id)
+            .join(Member, Member.id == AgreementMemberConsent.member_id)
+            .where(
+                Agreement.ecosystem_id.in_(stewarded_ecos),
+                AgreementMemberConsent.consent_stance == "lets_talk",
+                AgreementMemberConsent.talk_resolved_at.is_(None),
+                AgreementMemberConsent.agreement_version == Agreement.version,
+            )
+            .order_by(AgreementMemberConsent.attested_at.asc())
+        )).all()
+        for consent, agr, asker in steward_rows:
+            if asker.id in my_member_ids:
+                continue
+            note = _clip(consent.talk_note, 140) if consent.talk_note else "a question about this agreement"
+            items.append(_item(
+                "agreement", agr,
+                action="answer_lets_talk",
+                part=str(consent.id),
+                title=agr.title,
+                key=agr.agreement_id,
+                what=f"Answer {asker.display_name}'s question on {agr.title}",
+                why=f"{asker.display_name} chose 'Let's talk': “{note}”. Follow up so they can complete consent.",
+                ecosystem=scope.names.get(agr.ecosystem_id),
+                clock=scope.clock,
+                overdue=False,
+            ))
+
+    return items
+
+
+@item_source(("azoa_entitlement", 8))
+async def azoa_unlinked_entitlement_items(session, scope: QueueScope) -> list[dict]:
+    """Optional skipped_unlinked AZOA entitlements for Tier 0 members who consented without linking AZOA."""
+    if not scope.callers:
+        return []
+    member_ids = [row.id for row in scope.callers.values()]
+    rows = (await session.execute(
+        select(_AzoaEnforcementOutbox)
+        .join(
+            _AzoaEcosystemConfig,
+            and_(
+                _AzoaEcosystemConfig.ecosystem_id == _AzoaEnforcementOutbox.ecosystem_id,
+                _AzoaEcosystemConfig.enabled.is_(True),
+            ),
+        )
+        .where(
+            _AzoaEnforcementOutbox.ecosystem_id.in_(list(scope.callers)),
+            _AzoaEnforcementOutbox.member_id.in_(member_ids),
+            _AzoaEnforcementOutbox.state == "skipped_unlinked",
+        )
+        .order_by(_AzoaEnforcementOutbox.created_at.asc())
+    )).scalars().all()
+    items: list[dict] = []
+    seen_ecos: set[uuid.UUID] = set()
+    for row in rows:
+        if row.ecosystem_id in seen_ecos:
+            continue
+        seen_ecos.add(row.ecosystem_id)
+        eco_name = scope.names.get(row.ecosystem_id) or "this ecosystem"
+        item = _item(
+            "azoa_entitlement", row,
+            action="link_azoa_entitlement",
+            title=f"Optional: claim AZOA entitlements in {eco_name}",
+            what=f"Link your AZOA account to replay pending entitlements for {eco_name}",
+            why="You consented as a pseudonymous member; linking AZOA is optional and unlocks external entitlements in one click.",
+            ecosystem=scope.names.get(row.ecosystem_id),
+            clock=scope.clock,
+            overdue=False,
+        )
+        item["link"] = "/settings?tab=integrations"
+        items.append(item)
     return items

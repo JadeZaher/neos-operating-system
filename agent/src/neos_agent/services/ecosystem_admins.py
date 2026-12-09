@@ -21,6 +21,7 @@ import sqlalchemy as sa
 from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
+from neos_agent.api.policy import is_steward_in
 from neos_agent.db.models import Ecosystem, EcosystemAdmin, Member, MemberStatusTransition, User
 from neos_agent.db.models._base import GUID
 from neos_agent.services import dates
@@ -31,6 +32,7 @@ DESIGNATIONS = frozenset({INTERNAL, EXTERNAL})
 ADMIN_AUDIT = "ecosystem_admin"
 ADMIN_REQUIRED = "ADMIN_REQUIRED"
 SEAT_HELD = "SEAT_HELD"
+LAST_ADMIN = "LAST_ADMIN"
 
 
 @dataclass(frozen=True)
@@ -247,7 +249,7 @@ async def grant_admin(session, caller: Member | None, ecosystem_id: uuid.UUID, m
 
 
 async def revoke_admin(session, caller: Member | None, ecosystem_id: uuid.UUID, member_id: uuid.UUID, designation: str, *, actor_user_id=None) -> None:
-    """Remove one link. Only that admin, or a node admin, may do it. The ecosystem may be left with none."""
+    """Remove one link. Only that admin, or a node admin, may do it. Refuses removing the last active admin."""
     node_admin = await _actor_is_node_admin(session, actor_user_id)
     self_removal = (
         caller is not None and caller.id == member_id and caller.ecosystem_id == ecosystem_id
@@ -261,7 +263,30 @@ async def revoke_admin(session, caller: Member | None, ecosystem_id: uuid.UUID, 
     held = [row for row in rows if row.member_id == member_id and row.designation == designation]
     if not held:
         raise ApiError(404, "That admin designation was not found")
-    await session.delete(held[0])
+    target_row = held[0]
+    remaining_ids = [row.id for row in rows if row.id != target_row.id]
+    remaining_active = 0
+    if remaining_ids:
+        enabled = select(User.id).where(User.disabled_at.is_(None))
+        remaining_active = (
+            await session.scalar(
+                select(sa.func.count(EcosystemAdmin.id))
+                .join(Member, Member.id == EcosystemAdmin.member_id)
+                .where(
+                    EcosystemAdmin.id.in_(remaining_ids),
+                    Member.current_status == "active",
+                    Member.user_id.in_(enabled),
+                )
+            )
+            or 0
+        )
+    if remaining_active == 0:
+        raise ApiError(
+            409,
+            "Cannot remove the last remaining admin in an ecosystem.",
+            {"code": LAST_ADMIN},
+        )
+    await session.delete(target_row)
     session.add(_audit(
         member_id, caller.id if self_removal else None, designation, "none", "node admin" if node_admin and not self_removal else None,
     ))
@@ -304,15 +329,20 @@ async def redesignate_admin(session, caller: Member | None, ecosystem_id: uuid.U
 
 
 async def claim_admin(session, caller: Member | None, ecosystem_id: uuid.UUID, designations: list[str]) -> None:
-    """Take a vacant seat for yourself. A held seat, or a claim for anyone else, is refused.
+    """Take a vacant seat for yourself as an existing steward. A held seat, non-steward, or claim for anyone else is refused.
 
     The ecosystem row is locked for the transaction so two claims of one vacant seat cannot both succeed.
     """
-    if caller is None or caller.ecosystem_id != ecosystem_id or caller.current_status != "active":
-        raise ApiError(403, "Only an active member of this ecosystem can claim a vacant admin seat.", {"code": ADMIN_REQUIRED})
+    if (
+        caller is None
+        or caller.ecosystem_id != ecosystem_id
+        or caller.current_status != "active"
+        or not is_steward_in(caller, ecosystem_id)
+    ):
+        raise ApiError(403, "Only an active steward of this ecosystem can claim a vacant admin seat.", {"code": ADMIN_REQUIRED})
     user = await session.get(User, caller.user_id)
     if user is None or user.disabled_at is not None:
-        raise ApiError(403, "Only an active member of this ecosystem can claim a vacant admin seat.", {"code": ADMIN_REQUIRED})
+        raise ApiError(403, "Only an active steward of this ecosystem can claim a vacant admin seat.", {"code": ADMIN_REQUIRED})
     designations = list(dict.fromkeys(designations))
     if not designations or any(item not in DESIGNATIONS for item in designations):
         raise ApiError(400, "designation must be 'internal' or 'external'.", {"field": "designation"})

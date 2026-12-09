@@ -287,14 +287,23 @@ async def create_ecosystem(request: Request):
         db.add(eco)
         await db.flush()
 
-        # Add the creating member to this ecosystem as steward
+        # Add the creating member (or memberless node admin creator) to this ecosystem as steward
         user = getattr(request.ctx, "user", None)
-        mid = f"did-{user.did[-12:]}" if user and user.did else f"usr-{str(member.id)[:12]}"
+        if member is None and user is None:
+            raise ApiError(401, "Authentication required")
+        creator_user_id = user.id if user is not None else member.user_id
+        creator_name = (
+            member.display_name
+            if member is not None
+            else (user.display_name or user.username or "Steward")
+        )
+        fallback_uid = member.id if member is not None else creator_user_id
+        mid = f"did-{user.did[-12:]}" if user and user.did else f"usr-{str(fallback_uid)[:12]}"
         new_member = Member(
             ecosystem_id=eco.id,
-            user_id=user.id if user else member.user_id,
+            user_id=creator_user_id,
             member_id=mid,
-            display_name=member.display_name,
+            display_name=creator_name,
             current_status="active",
             profile="co_creator",
         )

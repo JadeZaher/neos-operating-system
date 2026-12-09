@@ -165,9 +165,16 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     from neos_agent.api.ctc_handoff import ctc_handoff_api_bp
     from neos_agent.api.profiles import profiles_api_bp
     from neos_agent.api.agent_tokens import agent_tokens_api_bp
+    from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
     from neos_agent.api.my_decisions import my_decisions_api_bp
     from neos_agent.api.next_steps import next_steps_api_bp
     from neos_agent.api.node_admin import node_admin_api_bp
+    from neos_agent.api.rooms import rooms_api_bp
+    from neos_agent.api.bridge import bridge_api_bp
+    from neos_agent.api.device_journey import device_journey_api_bp
+    from neos_agent.api.charter_pool import charter_pool_api_bp
+    from neos_agent.integrations.azoa import azoa_api_bp, register_azoa_hooks
+    from neos_agent.services.bridge_link import register_bridge_hooks
 
     app.blueprint(health_bp)
     app.blueprint(skills_bp)
@@ -208,9 +215,20 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     app.blueprint(ctc_handoff_api_bp)
     app.blueprint(profiles_api_bp)
     app.blueprint(agent_tokens_api_bp)
+    app.blueprint(calendar_api_bp)
+    app.blueprint(automations_api_bp)
     app.blueprint(my_decisions_api_bp)
     app.blueprint(next_steps_api_bp)
     app.blueprint(node_admin_api_bp)
+    app.blueprint(rooms_api_bp)
+    app.blueprint(bridge_api_bp)
+    app.blueprint(device_journey_api_bp)
+    app.blueprint(charter_pool_api_bp)
+    app.blueprint(azoa_api_bp)
+
+    # Register idempotent domain/transition hooks for Bridge notices and opt-in AZOA enforcement
+    register_bridge_hooks()
+    register_azoa_hooks()
 
     # Register dashboard view blueprints
     from neos_agent.views import register_views
@@ -232,11 +250,126 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     from neos_agent.messaging.routes import messaging_bp
     app.blueprint(messaging_bp)
 
+    async def _ensure_mcp_mounted(app):
+        """Initialize and start the FastMCP Streamable-HTTP ASGI lifespan once per Sanic app."""
+        import asyncio
+        from neos_agent.mcp_server import bind_session_factory, build_mcp_asgi_app
+
+        if getattr(app.ctx, "db", None) is not None:
+            bind_session_factory(app.ctx.db)
+        existing = getattr(app.ctx, "mcp_asgi_app", None)
+        if existing is not None:
+            ready = getattr(app.ctx, "mcp_ready", None)
+            if ready is not None:
+                await ready.wait()
+            return existing
+
+        asgi_app = build_mcp_asgi_app(getattr(app.ctx, "db", None))
+        ready = asyncio.Event()
+        stop = asyncio.Event()
+        app.ctx.mcp_asgi_app = asgi_app
+        app.ctx.mcp_ready = ready
+        app.ctx.mcp_stop = stop
+
+        async def _lifespan_runner():
+            queue: asyncio.Queue[dict] = asyncio.Queue()
+            await queue.put({"type": "lifespan.startup"})
+
+            async def _recv():
+                return await queue.get()
+
+            async def _snd(msg):
+                if msg.get("type") in {"lifespan.startup.complete", "lifespan.startup.failed"}:
+                    ready.set()
+
+            lifespan_task = asyncio.create_task(
+                asgi_app({"type": "lifespan", "asgi": {"version": "3.0"}}, _recv, _snd)
+            )
+            await ready.wait()
+            try:
+                await stop.wait()
+            finally:
+                await queue.put({"type": "lifespan.shutdown"})
+                try:
+                    await asyncio.wait_for(lifespan_task, timeout=5.0)
+                except Exception:
+                    lifespan_task.cancel()
+
+        app.ctx.mcp_task = asyncio.create_task(_lifespan_runner())
+        await ready.wait()
+        return asgi_app
+
+    @app.route("/mcp", methods=["GET", "POST", "DELETE", "OPTIONS"], name="mcp_root")
+    @app.route("/mcp/<subpath:path>", methods=["GET", "POST", "DELETE", "OPTIONS"], name="mcp_subpath")
+    async def mcp_streamable_http_bridge(request: Request, subpath: str = ""):
+        """Bridge Sanic HTTP/SSE requests at /mcp directly into FastMCP's Streamable-HTTP ASGI app."""
+        import asyncio
+
+        asgi_app = await _ensure_mcp_mounted(request.app)
+        target_path = "/mcp" if not subpath else f"/mcp/{subpath}"
+        body_sent = False
+        disconnect = asyncio.Event()
+
+        async def receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": request.body or b"", "more_body": False}
+            await disconnect.wait()
+            return {"type": "http.disconnect"}
+
+        resp_stream = None
+
+        async def send(msg: dict):
+            nonlocal resp_stream
+            if msg["type"] == "http.response.start":
+                headers: dict[str, str] = {}
+                content_type: str | None = None
+                for raw_k, raw_v in msg.get("headers", []):
+                    k = raw_k.decode("latin-1")
+                    v = raw_v.decode("latin-1")
+                    kl = k.lower()
+                    if kl == "content-type":
+                        content_type = v
+                    elif kl != "content-length":
+                        headers[k] = v
+                resp_stream = await request.respond(
+                    status=msg["status"],
+                    headers=headers,
+                    content_type=content_type,
+                )
+            elif msg["type"] == "http.response.body" and resp_stream is not None:
+                chunk = msg.get("body", b"")
+                if chunk:
+                    await resp_stream.send(chunk)
+                if not msg.get("more_body", False):
+                    disconnect.set()
+                    await resp_stream.eof()
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": request.method,
+            "scheme": request.scheme,
+            "path": target_path,
+            "raw_path": target_path.encode("latin-1"),
+            "query_string": request.query_string.encode("latin-1"),
+            "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in request.headers.items()],
+            "client": (request.ip or "127.0.0.1", request.port or 0),
+            "server": (request.server_name or "localhost", request.server_port or 80),
+        }
+        try:
+            await asgi_app(scope, receive, send)
+        finally:
+            disconnect.set()
+
     # Start background cron service
     @app.after_server_start
     async def start_cron(app, loop):
-        """Start the background cron loop for governance deadlines."""
+        """Start the background cron loop for governance deadlines and mount /mcp lifespan."""
         import asyncio
+        await _ensure_mcp_mounted(app)
         from neos_agent.services.cron import run_cron_loop
         app.ctx.cron_task = asyncio.create_task(run_cron_loop(app))
         from neos_agent.services.engagement_delivery import run_engagement_loop
@@ -248,6 +381,18 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     async def stop_cron(app, loop):
         """Drain background work before the database shutdown listener runs."""
         import asyncio
+        mcp_task = getattr(app.ctx, "mcp_task", None)
+        if mcp_task:
+            mcp_stop = getattr(app.ctx, "mcp_stop", None)
+            if mcp_stop:
+                mcp_stop.set()
+            try:
+                await mcp_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("MCP lifespan stopped with an error")
+            app.ctx.mcp_asgi_app = None
         task = getattr(app.ctx, "engagement_task", None)
         if task:
             app.ctx.engagement_stop.set()
@@ -270,7 +415,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     # Auth middleware — protect all non-public routes
     @app.on_request
     async def auth_middleware(request: Request):
-        from neos_agent.auth.middleware import is_public_route, verify_session_cookie
+        from neos_agent.auth.middleware import is_public_route, verify_csrf_request, verify_session_cookie
         from neos_agent.db.models import AuthSession, Ecosystem, Member as MemberModel, User as UserModel
         from neos_agent.auth.ecosystem_scope import EcosystemScope
 
@@ -375,6 +520,10 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
         # CORS preflight requests (OPTIONS) never carry cookies — let them through
         if request.method == "OPTIONS":
             return None
+
+        csrf_error = verify_csrf_request(request, settings)
+        if csrf_error is not None:
+            return json_response({"error": csrf_error, "code": "CSRF_ORIGIN_DENIED"}, status=403)
 
         if is_public_route(request.path, request.method):
             user = await _try_resolve_user()

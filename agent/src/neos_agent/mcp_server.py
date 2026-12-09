@@ -51,13 +51,25 @@ from neos_agent.db.models import (
     Agreement,
     AgreementCeremony,
     AuthSession,
+    BridgeDraftConfirmation,
     DecisionRecord,
     Ecosystem,
+    EcosystemBridgeLink,
     Member,
+    MemberBridgeLink,
     Proposal,
     TestReport,
     TestSuccessCriterion,
     User,
+)
+from neos_agent.services import bridge_client
+from neos_agent.services.bridge_link import (
+    _proposal_notice_payload,
+    enqueue_bridge_notice,
+    get_member_bridge_link,
+    is_quarantined_from,
+    proposal_url,
+    room_quarantine_filter,
 )
 from neos_agent.services.act_gates import (
     INACTIVE_PARTICIPANT,
@@ -109,6 +121,27 @@ def _db() -> async_sessionmaker:
     return _session_factory
 
 
+def bind_session_factory(factory: async_sessionmaker | None) -> None:
+    """Bind an existing SQLAlchemy async_sessionmaker (e.g. Sanic app.ctx.db) for single-service deployments."""
+    global _session_factory
+    _session_factory = factory
+
+
+def build_mcp_asgi_app(session_factory: async_sessionmaker | None = None):
+    """Build a fresh Streamable-HTTP ASGI app for mounting at /mcp inside Sanic."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    if session_factory is not None:
+        bind_session_factory(session_factory)
+    # /mcp authenticates exclusively via session-bound Authorization: Bearer tokens (never cookies),
+    # so allow proxied Nginx / Railway Host headers without localhost-only 421 rejections.
+    mcp.settings.transport_security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=False,
+    )
+    mcp._session_manager = None
+    return mcp.streamable_http_app()
+
+
 # ---------------------------------------------------------------------------
 # Auth + permission helpers
 # ---------------------------------------------------------------------------
@@ -140,11 +173,12 @@ async def _caller(ctx: Context) -> Caller:
         agent_token = await s.scalar(
             select(AgentToken).where(AgentToken.token_hash == digest)
         )
-        if (
-            agent_token is None
-            or agent_token.revoked_at is not None
-            or agent_token.expires_at <= now
-        ):
+        if agent_token is None or agent_token.revoked_at is not None:
+            raise ValueError("Agent token invalid, expired, or revoked")
+        exp = agent_token.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= now:
             raise ValueError("Agent token invalid, expired, or revoked")
         parent_alive = await s.scalar(
             select(AuthSession.id).where(
@@ -158,7 +192,10 @@ async def _caller(ctx: Context) -> Caller:
         if user is None or user.disabled_at is not None:
             raise ValueError("Token owner no longer exists")
         # Throttled liveness stamp (at most one write per minute).
-        if agent_token.last_used_at is None or agent_token.last_used_at < now - timedelta(minutes=1):
+        last_used = agent_token.last_used_at
+        if last_used is not None and last_used.tzinfo is None:
+            last_used = last_used.replace(tzinfo=timezone.utc)
+        if last_used is None or last_used < now - timedelta(minutes=1):
             agent_token.last_used_at = now
             await s.commit()
         return Caller(user=user, token=agent_token)
@@ -349,8 +386,15 @@ async def list_proposals(ecosystem_id: str, ctx: Context, status: str | None = N
     caller = await _caller(ctx)
     eco_uuid = _parse_ecosystem_id(ecosystem_id)
     async with _db()() as s:
-        await _member(s, caller.user.id, eco_uuid)
-        stmt = select(Proposal).where(Proposal.ecosystem_id == eco_uuid).order_by(Proposal.created_at.desc())
+        member = await _member(s, caller.user.id, eco_uuid)
+        stmt = (
+            select(Proposal)
+            .where(
+                Proposal.ecosystem_id == eco_uuid,
+                room_quarantine_filter(member.id),
+            )
+            .order_by(Proposal.created_at.desc())
+        )
         if status:
             stmt = stmt.where(Proposal.status == status)
         proposals = (await s.execute(stmt.limit(100))).scalars().all()
@@ -362,6 +406,8 @@ async def list_proposals(ecosystem_id: str, ctx: Context, status: str | None = N
                 "type": p.type,
                 "status": p.status,
                 "version": p.version,
+                "from_room": p.from_room,
+                "room_quarantined": bool(p.from_room and p.room_accepted_at is None),
             }
             for p in proposals
         ]
@@ -376,7 +422,9 @@ async def get_proposal_gates(proposal_id: str, ctx: Context) -> dict:
         proposal = await _resolve(s, Proposal, proposal_id, "proposal_id")
         if proposal is None:
             raise ValueError("Proposal not found")
-        await _member(s, caller.user.id, proposal.ecosystem_id)
+        member = await _member(s, caller.user.id, proposal.ecosystem_id)
+        if is_quarantined_from(proposal, member.id):
+            raise ValueError("Proposal not found")
         gates = await proposal_gate_status(s, proposal)
         return {
             "proposal_id": proposal.proposal_id,
@@ -949,6 +997,380 @@ async def review_collaboration(collaboration: str, note: str, ctx: Context, next
     args = {"collaboration": collaboration, "note": note,
             **({"next_review_date": next_review_date} if next_review_date else {})}
     return await _exchange_tool(ctx, "review_collaboration", args)
+
+
+# ---------------------------------------------------------------------------
+# Bridge Rooms MCP tools (8 tools, out-of-band human approval for outbound posts)
+# ---------------------------------------------------------------------------
+
+
+def _bridge_utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _draft_sha256(payload: dict) -> str:
+    import json as _json
+
+    raw = _json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+async def _active_bridge_link(s: AsyncSession, ecosystem_id: uuid.UUID) -> EcosystemBridgeLink:
+    link = await s.scalar(
+        select(EcosystemBridgeLink)
+        .where(
+            EcosystemBridgeLink.ecosystem_id == ecosystem_id,
+            EcosystemBridgeLink.is_active.is_(True),
+        )
+        .order_by(EcosystemBridgeLink.created_at.asc())
+        .limit(1)
+    )
+    if link is None:
+        raise ValueError("No active Bridge link is configured for this ecosystem")
+    return link
+
+
+@mcp.tool()
+async def bridge_rooms(ecosystem_id: str, ctx: Context) -> list[dict]:
+    """List Bridge rooms linked to one of the token owner's ecosystems."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    async with _db()() as s:
+        member = await _member(s, caller.user.id, eco_uuid)
+        link = await _active_bridge_link(s, eco_uuid)
+        mlink = await get_member_bridge_link(s, ecosystem_id=eco_uuid, member_id=member.id)
+    return await bridge_client.list_rooms(link, mlink)
+
+
+@mcp.tool()
+async def bridge_read_room(
+    ecosystem_id: str,
+    room_id: str,
+    ctx: Context,
+    mode: str = "catchup",
+    limit: int = 50,
+) -> dict:
+    """Read recent messages/context from a linked Bridge room."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    async with _db()() as s:
+        member = await _member(s, caller.user.id, eco_uuid)
+        link = await _active_bridge_link(s, eco_uuid)
+        mlink = await get_member_bridge_link(s, ecosystem_id=eco_uuid, member_id=member.id)
+    return await bridge_client.read_room(link, mlink, room_id, mode=mode, limit=limit)
+
+
+@mcp.tool()
+async def bridge_read_subject(
+    ecosystem_id: str,
+    room_id: str,
+    subject_id: str,
+    ctx: Context,
+) -> dict:
+    """Read a specific subject thread inside a linked Bridge room."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    async with _db()() as s:
+        member = await _member(s, caller.user.id, eco_uuid)
+        link = await _active_bridge_link(s, eco_uuid)
+        mlink = await get_member_bridge_link(s, ecosystem_id=eco_uuid, member_id=member.id)
+    return await bridge_client.read_subject(link, mlink, room_id, subject_id)
+
+
+@mcp.tool()
+async def bridge_agreements(ecosystem_id: str, room_id: str, ctx: Context) -> list[dict]:
+    """Read a Bridge room's mirrored agreements and annotate drift against NEOS canonical `version_fingerprint`."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    async with _db()() as s:
+        member = await _member(s, caller.user.id, eco_uuid)
+        link = await _active_bridge_link(s, eco_uuid)
+        mlink = await get_member_bridge_link(s, ecosystem_id=eco_uuid, member_id=member.id)
+        neos_agrs = (await s.execute(
+            select(Agreement).where(
+                Agreement.ecosystem_id == eco_uuid,
+                Agreement.status == "active",
+            )
+        )).scalars().all()
+    by_id = {str(a.id): a for a in neos_agrs}
+    by_key = {a.agreement_id: a for a in neos_agrs}
+    by_title = {(a.title or "").strip().lower(): a for a in neos_agrs}
+
+    room_agrs = await bridge_client.list_room_agreements(link, mlink, room_id)
+    annotated: list[dict] = []
+    for item in room_agrs:
+        neos_agr = (
+            by_id.get(str(item.get("neos_agreement_id") or item.get("id") or ""))
+            or by_key.get(str(item.get("agreement_id") or ""))
+            or by_title.get(str(item.get("title") or "").strip().lower())
+        )
+        if neos_agr is None:
+            annotated.append({
+                **item,
+                "drift_status": "unregistered_in_neos",
+                "neos_version": None,
+                "neos_version_fingerprint": None,
+            })
+        else:
+            neos_fp = neos_agr.version_fingerprint or generate_fingerprint(
+                neos_agr.title, neos_agr.text, neos_agr.version or "1.0", neos_agr.status or "active"
+            )
+            room_fp = item.get("version_fingerprint")
+            drift = "in_sync" if room_fp and room_fp == neos_fp else "drifted"
+            annotated.append({
+                **item,
+                "drift_status": drift,
+                "neos_agreement_id": str(neos_agr.id),
+                "neos_version": neos_agr.version,
+                "neos_version_fingerprint": neos_fp,
+            })
+    return annotated
+
+
+@mcp.tool()
+async def bridge_draft(
+    ecosystem_id: str,
+    room_id: str,
+    content: str,
+    ctx: Context,
+    thread_id: str | None = None,
+    title: str | None = None,
+    action_kind: str = "post_message",
+    open_sealed: bool = False,
+) -> dict:
+    """Stage an outbound Bridge room post for out-of-band human approval.
+
+    NEVER returns an executable confirmation secret in MCP JSON — the human must
+    approve out-of-band via `/api/v1/bridge/me/pending-posts/<id>/approve` or the NEOS UI.
+    """
+    if open_sealed:
+        raise ValueError("openSealed is forbidden on AI/MCP bridge drafts.")
+    if not content or not content.strip():
+        raise ValueError("content is required")
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    payload = {
+        "room_id": room_id.strip(),
+        "content": content.strip(),
+        "thread_id": thread_id.strip() if thread_id else None,
+        "title": title.strip() if title else None,
+        "open_sealed": False,
+    }
+    digest = _draft_sha256(payload)
+    now = _bridge_utcnow()
+
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        await _active_bridge_link(s, eco_uuid)
+        conf = BridgeDraftConfirmation(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_uuid,
+            user_id=caller.user.id,
+            member_id=member.id,
+            auth_session_id=caller.token.auth_session_id,
+            room_id=payload["room_id"][:200],
+            thread_id=payload["thread_id"][:200] if payload["thread_id"] else None,
+            title=payload["title"][:500] if payload["title"] else None,
+            action_kind=action_kind[:32],
+            payload_json=payload,
+            draft_sha256=digest,
+            status="pending",
+            expires_at=now + timedelta(minutes=30),
+        )
+        s.add(conf)
+        await s.commit()
+
+    return {
+        "confirmation_id": str(conf.id),
+        "status": "pending",
+        "draft_sha256": digest,
+        "expires_at": conf.expires_at.isoformat(),
+        "approval_endpoint": f"/api/v1/bridge/me/pending-posts/{conf.id}/approve",
+        "message": (
+            "Draft staged for out-of-band human approval. Ask the human to review and approve it "
+            f"in the NEOS UI or via POST /api/v1/bridge/me/pending-posts/{conf.id}/approve, "
+            "then call bridge_post(confirmation_id) after they confirm."
+        ),
+    }
+
+
+@mcp.tool()
+async def bridge_post(
+    confirmation_id: str,
+    ctx: Context,
+    open_sealed: bool = False,
+) -> dict:
+    """Execute a staged Bridge room post ONLY after the human has approved it out-of-band."""
+    if open_sealed:
+        raise ValueError("openSealed is forbidden on AI/MCP bridge posts.")
+    caller = await _caller(ctx)
+    try:
+        conf_uuid = uuid.UUID(confirmation_id.strip())
+    except (ValueError, AttributeError):
+        raise ValueError("confirmation_id must be a valid UUID") from None
+
+    now = _bridge_utcnow()
+    async with _db()() as s:
+        conf = await s.scalar(
+            select(BridgeDraftConfirmation)
+            .where(
+                BridgeDraftConfirmation.id == conf_uuid,
+                BridgeDraftConfirmation.user_id == caller.user.id,
+            )
+            .with_for_update()
+        )
+        if conf is None:
+            raise ValueError("Bridge draft confirmation not found")
+        if conf.status != "approved":
+            raise ValueError(
+                f"Bridge draft is '{conf.status}', not 'approved'. "
+                "The human must approve it out-of-band via /api/v1/bridge/me/pending-posts/<id>/approve first."
+            )
+        if conf.expires_at <= now:
+            conf.status = "expired"
+            await s.commit()
+            raise ValueError("Bridge draft confirmation has expired")
+        payload = conf.payload_json or {}
+        if payload.get("open_sealed") or payload.get("openSealed"):
+            raise ValueError("openSealed is forbidden on AI/MCP bridge posts.")
+        if _draft_sha256(payload) != conf.draft_sha256:
+            raise ValueError("Bridge draft integrity check failed (payload digest mismatch)")
+
+        member = await _participant(s, caller.user.id, conf.ecosystem_id)
+        link = await _active_bridge_link(s, conf.ecosystem_id)
+        mlink = await get_member_bridge_link(s, ecosystem_id=conf.ecosystem_id, member_id=member.id)
+
+        response = await bridge_client.post_to_room(
+            link,
+            mlink,
+            room_id=conf.room_id,
+            content=str(payload.get("content") or ""),
+            thread_id=conf.thread_id,
+            title=conf.title,
+            open_sealed=False,
+        )
+        conf.status = "executed"
+        conf.executed_at = now
+        ref = response.get("id") or response.get("message_id") or response.get("ref")
+        conf.bridge_response_ref = str(ref)[:255] if ref is not None else None
+        await s.commit()
+
+    return {
+        "confirmation_id": str(conf.id),
+        "status": "executed",
+        "room_id": conf.room_id,
+        "bridge_response_ref": conf.bridge_response_ref,
+        "response": response,
+    }
+
+
+@mcp.tool()
+async def bridge_share_file(
+    ecosystem_id: str,
+    room_id: str,
+    filename: str,
+    content: str,
+    ctx: Context,
+    folder: str = "Working drafts",
+    base_version_id: str | None = None,
+) -> dict:
+    """Share a watermarked (`Working Draft — Not in Force`) working file into a Bridge room."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        link = await _active_bridge_link(s, eco_uuid)
+        mlink = await get_member_bridge_link(s, ecosystem_id=eco_uuid, member_id=member.id)
+    return await bridge_client.share_file(
+        link,
+        mlink,
+        room_id=room_id,
+        filename=filename,
+        content=content,
+        folder=folder,
+        base_version_id=base_version_id,
+    )
+
+
+@mcp.tool()
+async def bridge_promote_to_proposal(
+    ecosystem_id: str,
+    room_id: str,
+    title: str,
+    proposed_change: str,
+    ctx: Context,
+    rationale: str | None = None,
+    affected_domain: str | None = None,
+    decision_type: str | None = None,
+    room_thread_id: str | None = None,
+    room_file_version_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict:
+    """Promote a Bridge room working draft into a quarantined NEOS `Proposal` (`room_accepted_at=None`)."""
+    caller = await _caller(ctx)
+    eco_uuid = _parse_ecosystem_id(ecosystem_id)
+    if not title or not title.strip() or not proposed_change or not proposed_change.strip():
+        raise ValueError("title and proposed_change are required")
+
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        if idempotency_key:
+            existing = await s.scalar(
+                select(Proposal).where(
+                    Proposal.ecosystem_id == eco_uuid,
+                    Proposal.room_idempotency_key == idempotency_key.strip(),
+                )
+            )
+            if existing is not None:
+                return {
+                    "id": str(existing.id),
+                    "proposal_id": existing.proposal_id,
+                    "status": existing.status,
+                    "quarantined": existing.room_accepted_at is None,
+                    "created": False,
+                    "url": proposal_url(existing),
+                }
+
+        proposal = Proposal(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_uuid,
+            proposal_id=f"PROP-{uuid.uuid4().hex[:8].upper()}",
+            type="policy",
+            decision_type=decision_type.strip() if decision_type else None,
+            title=title.strip()[:500],
+            status="draft",
+            proposer=member.display_name,
+            proposer_member_id=member.id,
+            affected_domain=affected_domain.strip()[:255] if affected_domain else None,
+            proposed_change=proposed_change.strip(),
+            rationale=(rationale or "").strip(),
+            created_date=date.today(),
+            from_room=True,
+            room_ref=room_id.strip()[:200],
+            room_thread_id=room_thread_id.strip()[:200] if room_thread_id else None,
+            room_file_version_id=room_file_version_id.strip()[:200] if room_file_version_id else None,
+            room_idempotency_key=idempotency_key.strip()[:255] if idempotency_key else None,
+            room_accepted_at=None,
+        )
+        s.add(proposal)
+        await s.flush()
+        await enqueue_bridge_notice(
+            s,
+            ecosystem_id=eco_uuid,
+            event="draft_received",
+            event_key=f"draft_received:{proposal.id}",
+            payload=_proposal_notice_payload(proposal, "draft_received"),
+        )
+        await s.commit()
+
+    return {
+        "id": str(proposal.id),
+        "proposal_id": proposal.proposal_id,
+        "status": proposal.status,
+        "quarantined": True,
+        "created": True,
+        "url": proposal_url(proposal),
+    }
 
 
 # ---------------------------------------------------------------------------

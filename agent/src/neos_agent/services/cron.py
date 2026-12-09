@@ -11,18 +11,102 @@ logger = logging.getLogger(__name__)
 # services/next_steps, never by a job: the log-only deadline and compliance
 # scans were deleted (G-Maint); only maintenance and the emergency sweep run.
 CRON_INTERVAL_SECONDS = 3600
+ALERT_EVAL_INTERVAL_SECONDS = 60
+
+
+async def _evaluate_due_alerts(app):
+    """Evaluate due calendar alerts and automation rules on a responsive sub-loop."""
+    from neos_agent.services.automations import evaluate_due_alerts_and_rules
+
+    try:
+        async with app.ctx.db() as session:
+            await evaluate_due_alerts_and_rules(session)
+            await session.commit()
+    except Exception:
+        logger.exception("Calendar alert/automation evaluation failed")
+
+
+async def _drain_bridge_notices(app):
+    """Deliver due Bridge notice outbox rows on the responsive sub-loop."""
+    from neos_agent.services.bridge_link import drain_bridge_notice_outbox
+
+    try:
+        async with app.ctx.db() as session:
+            counts = await drain_bridge_notice_outbox(session)
+            await session.commit()
+            if counts.get("sent") or counts.get("failed"):
+                logger.info("Bridge notice outbox drained: %s", counts)
+    except Exception:
+        logger.exception("Bridge notice outbox drain failed")
+
+
+async def _drain_azoa_outbox(app):
+    """Deliver pending opt-in AZOA enforcement outbox rows when globally enabled."""
+    settings = getattr(app.ctx, "settings", None)
+    if not getattr(settings, "AZOA_ENFORCEMENT_ENABLED", False):
+        return
+    from neos_agent.integrations.azoa import drain_azoa_outbox
+
+    try:
+        async with app.ctx.db() as session:
+            stats = await drain_azoa_outbox(session)
+            await session.commit()
+            if stats.get("applied") or stats.get("failed"):
+                logger.info("AZOA outbox drained: %s", stats)
+    except Exception:
+        logger.exception("AZOA outbox drain failed")
+
+
+async def _advance_expired_rough_consensus(app):
+    """Advance rough-consensus proposals whose confirmation window has expired."""
+    from sqlalchemy import select
+    from neos_agent.db.models import Proposal
+    from neos_agent.services.act_gates import transition_proposal
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        async with app.ctx.db() as session:
+            candidates = (await session.execute(
+                select(Proposal).where(
+                    Proposal.status == "consent",
+                    Proposal.rough_consensus_confirm_ends_at.is_not(None),
+                    Proposal.rough_consensus_confirm_ends_at <= now,
+                )
+            )).scalars().all()
+            if not candidates:
+                return
+            advanced = 0
+            for prop in candidates:
+                prev_status = prop.status
+                await transition_proposal(session, prop, to=None, caller=None)
+                if prop.status != prev_status:
+                    advanced += 1
+            if advanced:
+                await session.commit()
+                logger.info("Advanced %d expired rough-consensus proposals", advanced)
+    except Exception:
+        logger.exception("Expired rough-consensus check failed")
 
 
 async def run_cron_loop(app):
-    """Main cron loop -- runs periodic tasks. Started by Sanic lifecycle."""
+    """Main cron loop -- runs due alerts and outbox drains every 60s and maintenance hourly."""
     logger.info("Cron service started")
+    elapsed = 0.0
     while True:
         try:
-            await asyncio.sleep(CRON_INTERVAL_SECONDS)
-            await _cleanup_expired_sessions(app)
-            await _auto_revert_emergencies(app)
-            from neos_agent.services.matching import cleanup_private_discovery
-            await cleanup_private_discovery(app.ctx.db)
+            tick = min(float(CRON_INTERVAL_SECONDS), float(ALERT_EVAL_INTERVAL_SECONDS))
+            await asyncio.sleep(tick)
+            elapsed += tick
+            await _evaluate_due_alerts(app)
+            await _drain_bridge_notices(app)
+            await _drain_azoa_outbox(app)
+            await _advance_expired_rough_consensus(app)
+            if elapsed >= float(CRON_INTERVAL_SECONDS):
+                elapsed = 0.0
+                await _cleanup_expired_sessions(app)
+                await _auto_revert_emergencies(app)
+                from neos_agent.services.matching import cleanup_private_discovery
+                await cleanup_private_discovery(app.ctx.db)
         except asyncio.CancelledError:
             logger.info("Cron service stopping")
             break

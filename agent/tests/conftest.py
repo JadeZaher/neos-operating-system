@@ -29,6 +29,16 @@ from neos_agent.db.models import (
 NEOS_CORE_PATH = Path(__file__).resolve().parent.parent.parent / "neos-core"
 
 
+@pytest.fixture(autouse=True)
+def _reset_auth_rate_limiter():
+    """Keep tests isolated from the process-wide sliding-window auth rate limiter."""
+    from neos_agent.api.auth import auth_rate_limiter
+
+    auth_rate_limiter.clear()
+    yield
+    auth_rate_limiter.clear()
+
+
 @pytest.fixture
 def neos_core_path() -> Path:
     """Path to the actual neos-core directory."""

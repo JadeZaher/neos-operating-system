@@ -52,12 +52,18 @@ from neos_agent.db.models import (
     Agreement,
     AgreementCeremony,
     AgreementMemberConsent,
+    CircleMembership,
+    ConsentIntegrationRound,
+    ConsentObjectionAddressed,
     ConsentParticipant,
     ConsentRecord,
+    DecisionDissentRecord,
     DecisionParticipant,
     DecisionRecord,
     DecisionSemanticTag,
+    Domain,
     Ecosystem,
+    GovernanceHealthAudit,
     Member,
     Proposal,
     TestReport,
@@ -72,6 +78,17 @@ logger = logging.getLogger(__name__)
 _WITHDRAWN_POSITIONS = {"withdrawn"}
 # Positions that block consent until integrated.
 _BLOCKING_POSITIONS = {"object"}
+
+# RFC 7282 Rough Consensus constants
+VALID_ACCOMMODATION_STATUSES = frozenset({
+    "accommodated",
+    "weighed_tradeoff_documented",
+    "out_of_charter_scope",
+})
+MIN_OBJECTION_ADDRESS_CHARS = 40
+MIN_ROUGH_CONSENSUS_RATIONALE_CHARS = 40
+DEFAULT_ROUGH_CONSENSUS_CONFIRM_HOURS = 48
+_CLOSED_APPEAL_STATUSES = frozenset({"resolved", "completed", "dismissed", "abandoned", "closed"})
 
 DEFAULT_ACT_POLICY: dict = {
     "min_advice_rounds": 1,
@@ -334,6 +351,16 @@ async def _advance(session, record, lifecycle: Lifecycle, *, evaluate: GateEvalu
     while (move := lifecycle.automatic_move(record.status)) is not None:
         if move.gate is not None and not gates[move.gate]["met"]:
             break
+        # In RFC 7282 rough_consensus with no configured test_cases, stay in consent for direct
+        # non-author steward ratification rather than forcing an empty test stage.
+        if (
+            isinstance(record, Proposal)
+            and record.status == "consent"
+            and move.target == "test"
+            and gates.get("consent", {}).get("mode") == "rough_consensus"
+            and not gates.get("policy", {}).get("test_cases")
+        ):
+            break
         outcome.auto_transitions.append(f"{record.status}->{move.target}")
         minted = await _apply(session, record, move, enter=enter, actor=actor, automatic=True)
         outcome.decision_record_id = minted or outcome.decision_record_id
@@ -407,6 +434,7 @@ async def _open_revision(session, proposal: Proposal, source: str, *, actor: Mem
     proposal.version = _bump_minor(proposal.version)
     who = actor.display_name if actor is not None else "the proposer"
     proposal.advice_deadline = None  # a revision round starts open-ended; the proposer sets its own deadline
+    _clear_rough_consensus_call(proposal)
     # proposer_modifications marks a revision round: the advice gate counts rounds from the latest one.
     session.add(AdviceLog(
         id=uuid.uuid4(), proposal_id=proposal.id, advice_window_start=_dt.date.today(),
@@ -455,6 +483,12 @@ async def transition_proposal(session, proposal: Proposal, *, to: str | None = N
         if not can_manage_proposal(caller, proposal):
             raise TransitionRefused(403, MANAGE_DENIED)
         move = PROPOSAL_LIFECYCLE.manual_move(proposal.status, to)
+        # RFC 7282: allow direct consent -> ratified (steward_only) in rough_consensus when test_cases is empty.
+        if move is None and PROPOSAL_LIFECYCLE.canonical(proposal.status) == "consent" and to == "ratified":
+            policy, _ = await resolve_proposal_policy(session, proposal)
+            mode = await effective_consent_mode(session, proposal, policy)
+            if mode == "rough_consensus" and not policy["test_cases"]:
+                move = Move("consent", "ratified", gate="consent", steward_only=True)
         if move is None:
             raise TransitionRefused(
                 400,
@@ -502,6 +536,12 @@ def normalize_act_policy(raw: object) -> dict:
         cases = raw.get("test_cases")
         if isinstance(cases, list):
             policy["test_cases"] = [str(c).strip() for c in cases if str(c).strip()]
+        above_roster = raw.get("rough_consensus_above_roster")
+        if isinstance(above_roster, int) and not isinstance(above_roster, bool) and above_roster >= 1:
+            policy["rough_consensus_above_roster"] = above_roster
+        confirm_hours = raw.get("rough_consensus_confirm_hours")
+        if isinstance(confirm_hours, int) and not isinstance(confirm_hours, bool) and confirm_hours >= 1:
+            policy["rough_consensus_confirm_hours"] = confirm_hours
         if raw.get("matching_profile") is not None:
             from copy import deepcopy
             from neos_agent.services.matching import validate_configuration
@@ -539,8 +579,288 @@ DEFAULT_PROPOSAL_QUORUM = 1
 
 
 def consent_mode(proposal: Proposal) -> str:
-    """'consensus' when the proposal declares it, else 'consent' (legacy types fall back to consent)."""
-    return "consensus" if (proposal.decision_type or "").strip().lower() == "consensus" else "consent"
+    """'rough_consensus', 'consensus', or 'consent' (legacy types fall back to consent)."""
+    raw = (proposal.decision_type or "").strip().lower()
+    if raw == "rough_consensus":
+        return "rough_consensus"
+    return "consensus" if raw == "consensus" else "consent"
+
+
+async def effective_consent_mode(session, proposal: Proposal, policy: dict | None = None) -> str:
+    """Resolve effective consent mode: explicit rough_consensus or auto-threshold via rough_consensus_above_roster."""
+    declared = consent_mode(proposal)
+    if declared == "rough_consensus":
+        return "rough_consensus"
+    if policy is None:
+        policy, _ = await resolve_proposal_policy(session, proposal)
+    threshold = policy.get("rough_consensus_above_roster")
+    if isinstance(threshold, int) and threshold >= 1:
+        active_roster = int(await session.scalar(
+            select(func.count(Member.id)).where(
+                Member.ecosystem_id == proposal.ecosystem_id,
+                Member.current_status == "active",
+            )
+        ) or 0)
+        if active_roster > threshold:
+            return "rough_consensus"
+    return declared
+
+
+async def can_call_rough_consensus(session, caller: Member | None, proposal: Proposal) -> bool:
+    """Non-author Consensus Caller: active ecosystem steward OR circle 'consensus_caller', never the author."""
+    if caller is None or caller.ecosystem_id != proposal.ecosystem_id or caller.current_status != "active":
+        return False
+    if is_proposal_author(caller, proposal):
+        return False
+    if is_steward_in(caller, proposal.ecosystem_id):
+        return True
+    circle_caller = await session.scalar(
+        select(CircleMembership.id)
+        .join(Domain, Domain.id == CircleMembership.domain_id)
+        .where(
+            Domain.ecosystem_id == proposal.ecosystem_id,
+            CircleMembership.member_id == caller.id,
+            CircleMembership.status == "active",
+            CircleMembership.role == "consensus_caller",
+        )
+        .limit(1)
+    )
+    return circle_caller is not None
+
+
+async def open_safeguard_appeals(session, proposal: Proposal) -> list[GovernanceHealthAudit]:
+    """Open 2-member SafeguardTrigger appeals referencing `proposal.id` that hold consent advancement."""
+    rows = (await session.execute(
+        select(GovernanceHealthAudit).where(
+            GovernanceHealthAudit.ecosystem_id == proposal.ecosystem_id,
+        )
+    )).scalars().all()
+    target_id = str(proposal.id)
+    open_rows: list[GovernanceHealthAudit] = []
+    for audit in rows:
+        if (audit.status or "").strip().lower() in _CLOSED_APPEAL_STATUSES:
+            continue
+        ts = audit.triggered_safeguards
+        if not isinstance(ts, dict):
+            continue
+        if str(ts.get("proposal_id") or "") != target_id:
+            continue
+        appellants = ts.get("appellants")
+        if not isinstance(appellants, list):
+            appellants = audit.auditor_ids if isinstance(audit.auditor_ids, list) else []
+        distinct_appellants = {str(a) for a in appellants if a}
+        if len(distinct_appellants) >= 2:
+            open_rows.append(audit)
+    return open_rows
+
+
+def _is_substantive_address(row: ConsentObjectionAddressed) -> bool:
+    return (
+        len((row.resolution or "").strip()) >= MIN_OBJECTION_ADDRESS_CHARS
+        and (row.accommodation_status or "").strip() in VALID_ACCOMMODATION_STATUSES
+    )
+
+
+async def _addressed_objection_map(session, consent_record_id: uuid.UUID) -> dict[str, ConsentObjectionAddressed]:
+    """Map lowercased objector key -> latest substantive ConsentObjectionAddressed for `consent_record_id`."""
+    rows = (await session.execute(
+        select(ConsentObjectionAddressed)
+        .join(ConsentIntegrationRound, ConsentIntegrationRound.id == ConsentObjectionAddressed.integration_round_id)
+        .where(ConsentIntegrationRound.consent_record_id == consent_record_id)
+        .order_by(ConsentObjectionAddressed.created_at.asc(), ConsentObjectionAddressed.id.asc())
+    )).scalars().all()
+    addressed: dict[str, ConsentObjectionAddressed] = {}
+    for row in rows:
+        if _is_substantive_address(row):
+            key = (row.objector or "").strip().lower()
+            if key:
+                addressed[key] = row
+    return addressed
+
+
+def _find_addressed_record(
+    participant: ConsentParticipant,
+    addressed_map: dict[str, ConsentObjectionAddressed],
+) -> ConsentObjectionAddressed | None:
+    if participant.member_id is not None:
+        by_id = addressed_map.get(str(participant.member_id).lower())
+        if by_id is not None:
+            return by_id
+    return addressed_map.get((participant.name or "").strip().lower())
+
+
+def _clear_rough_consensus_call(proposal: Proposal) -> None:
+    proposal.rough_consensus_called_at = None
+    proposal.rough_consensus_caller_id = None
+    proposal.rough_consensus_rationale = None
+    proposal.rough_consensus_confirm_ends_at = None
+
+
+async def address_consent_objection(
+    session,
+    proposal: Proposal,
+    *,
+    caller: Member | None,
+    how_addressed: str,
+    accommodation_status: str,
+    objector_member_id: uuid.UUID | None = None,
+    objector_name: str | None = None,
+) -> ConsentObjectionAddressed:
+    """Record a substantive RFC 7282 response to an open objection without requiring withdrawal."""
+    if PROPOSAL_LIFECYCLE.canonical(proposal.status) != "consent":
+        raise TransitionRefused(409, CONSENT_CLOSED)
+    if not (can_manage_proposal(caller, proposal) or await can_call_rough_consensus(session, caller, proposal)):
+        raise TransitionRefused(403, "Only the proposer, a steward, or a consensus caller may address objections")
+
+    resolution_text = (how_addressed or "").strip()
+    if len(resolution_text) < MIN_OBJECTION_ADDRESS_CHARS:
+        raise TransitionRefused(
+            400,
+            f"Substantive response required (at least {MIN_OBJECTION_ADDRESS_CHARS} characters)",
+        )
+    status_clean = (accommodation_status or "").strip()
+    if status_clean not in VALID_ACCOMMODATION_STATUSES:
+        raise TransitionRefused(
+            400,
+            f"accommodation_status must be one of: {', '.join(sorted(VALID_ACCOMMODATION_STATUSES))}",
+            {"allowed": sorted(VALID_ACCOMMODATION_STATUSES)},
+        )
+
+    record = await _latest_consent_record(session, proposal)
+    if record is None:
+        raise TransitionRefused(404, "No consent record exists for this proposal")
+    objections = await open_objections(session, proposal)
+    target: ConsentParticipant | None = None
+    for obj in objections:
+        if objector_member_id is not None and obj.member_id == objector_member_id:
+            target = obj
+            break
+        if objector_name and (obj.name or "").strip().lower() == objector_name.strip().lower():
+            target = obj
+            break
+    if target is None:
+        raise TransitionRefused(404, "No matching open objection found on this proposal")
+
+    integration_round = (await session.execute(
+        select(ConsentIntegrationRound)
+        .where(ConsentIntegrationRound.consent_record_id == record.id)
+        .order_by(ConsentIntegrationRound.round_number.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    if integration_round is None:
+        integration_round = ConsentIntegrationRound(
+            id=uuid.uuid4(),
+            consent_record_id=record.id,
+            round_number=1,
+            outcome="in_progress",
+        )
+        session.add(integration_round)
+        await session.flush()
+
+    addressed = ConsentObjectionAddressed(
+        id=uuid.uuid4(),
+        integration_round_id=integration_round.id,
+        objector=target.name,
+        objection=target.reason,
+        resolution=resolution_text,
+        accommodation_status=status_clean,
+    )
+    session.add(addressed)
+    await session.flush()
+    return addressed
+
+
+async def call_rough_consensus(
+    session,
+    proposal: Proposal,
+    *,
+    caller: Member | None,
+    rationale: str,
+    now: _dt.datetime | None = None,
+) -> Proposal:
+    """Non-author Consensus Caller invokes RFC 7282 rough consensus, opening the 48h in-stage confirm window."""
+    if PROPOSAL_LIFECYCLE.canonical(proposal.status) != "consent":
+        raise TransitionRefused(409, "Rough consensus can only be called while the proposal is in consent")
+
+    policy, _ = await resolve_proposal_policy(session, proposal)
+    mode = await effective_consent_mode(session, proposal, policy)
+    if mode != "rough_consensus":
+        raise TransitionRefused(400, "This proposal is not operating in rough_consensus mode")
+
+    if is_proposal_author(caller, proposal):
+        raise TransitionRefused(
+            403,
+            "The proposal author cannot act as Consensus Caller; a non-author steward or circle consensus_caller must call rough consensus",
+            {"code": "NON_AUTHOR_CALLER_REQUIRED"},
+        )
+    if not await can_call_rough_consensus(session, caller, proposal):
+        raise TransitionRefused(
+            403,
+            "Only an active non-author ecosystem steward or circle consensus_caller can call rough consensus",
+        )
+
+    rationale_clean = (rationale or "").strip()
+    if len(rationale_clean) < MIN_ROUGH_CONSENSUS_RATIONALE_CHARS:
+        raise TransitionRefused(
+            400,
+            f"Written rationale of at least {MIN_ROUGH_CONSENSUS_RATIONALE_CHARS} characters is required to call rough consensus",
+        )
+
+    now_dt = now or _utcnow()
+    gates = await proposal_gate_status(session, proposal, now=now_dt)
+    consent_gate = gates["consent"]
+    if consent_gate["positions"] < (consent_gate["quorum"] or DEFAULT_PROPOSAL_QUORUM):
+        raise TransitionRefused(409, "Quorum has not been met yet", {"gates": gates})
+    if consent_gate["unaddressed_objections"] > 0:
+        raise TransitionRefused(
+            409,
+            "All reasoned objections must be substantively addressed before calling rough consensus",
+            {"code": "UNADDRESSED_OBJECTIONS", "unaddressed_objections": consent_gate["unaddressed_objections"]},
+        )
+    if consent_gate["open_appeals"] > 0:
+        raise TransitionRefused(
+            409,
+            "An open 2-member SafeguardTrigger appeal is holding this proposal",
+            {"code": "SAFEGUARD_APPEAL_HOLD", "open_appeals": consent_gate["open_appeals"]},
+        )
+
+    confirm_hours = policy.get("rough_consensus_confirm_hours", DEFAULT_ROUGH_CONSENSUS_CONFIRM_HOURS)
+    proposal.rough_consensus_called_at = now_dt
+    proposal.rough_consensus_caller_id = caller.id
+    proposal.rough_consensus_rationale = rationale_clean
+    proposal.rough_consensus_confirm_ends_at = now_dt + _dt.timedelta(hours=confirm_hours)
+    # Explicitly keep proposal.status == "consent" ("to be confirmed on the record").
+    await session.flush()
+    return proposal
+
+
+async def flag_unheard_power(
+    session,
+    proposal: Proposal,
+    *,
+    member: Member | None,
+    note: str | None = None,
+) -> dict:
+    """Allow an overruled objector to set unheard_power_flag=True (persisted onto DecisionDissentRecord at ratification)."""
+    await require_participant(session, proposal, member)
+    pos = await current_position(session, proposal, member)
+    if pos is None or consent_position(pos.position) != "object":
+        raise TransitionRefused(403, "Only a member with an active objection on this proposal can raise an unheard-power flag")
+
+    sc = dict(proposal.synergy_check or {})
+    flags = dict(sc.get("unheard_power_flags") or {})
+    entry = {
+        "member_id": str(member.id),
+        "objector": member.display_name,
+        "unheard_power_flag": True,
+        "note": (note or "").strip() or None,
+        "flagged_at": _utcnow().isoformat(),
+    }
+    flags[str(member.id)] = entry
+    sc["unheard_power_flags"] = flags
+    proposal.synergy_check = sc
+    await session.flush()
+    return entry
 
 
 def consent_quorum_required(policy: dict) -> int:
@@ -561,7 +881,7 @@ async def _advice_rounds_since_revision(session, proposal: Proposal) -> int:
     return sum(1 for row in rows[start:] if row[2] > 0)
 
 
-async def proposal_gate_status(session, proposal: Proposal) -> dict:
+async def proposal_gate_status(session, proposal: Proposal, *, now: _dt.datetime | None = None) -> dict:
     """Evaluate the declared ACT gates for a proposal against live records."""
     policy, policy_source = await resolve_proposal_policy(session, proposal)
 
@@ -586,16 +906,40 @@ async def proposal_gate_status(session, proposal: Proposal) -> dict:
     # Classified through consent_position, so a legacy spelling ("Objection") blocks like "object".
     active_positions = [p for p in participants if consent_position(p.position) not in _WITHDRAWN_POSITIONS]
     objections = [p for p in active_positions if consent_position(p.position) in _BLOCKING_POSITIONS]
-    mode = consent_mode(proposal)
+    mode = await effective_consent_mode(session, proposal, policy)
     # Consensus: everyone who takes part consents; a stand-aside (only on legacy rows) holds it open.
     stand_asides = [p for p in active_positions if consent_position(p.position) == "stand_aside"]
     quorum = consent_quorum_required(policy)
-    consent_met = (not policy["consent_required"]) or (
-        latest_consent is not None
-        and len(active_positions) >= quorum
-        and not objections
-        and not (mode == "consensus" and stand_asides)
-    )
+    appeals = await open_safeguard_appeals(session, proposal)
+    now_dt = now or _utcnow()
+
+    addressed_map: dict[str, ConsentObjectionAddressed] = {}
+    unaddressed_objections = list(objections)
+    if mode == "rough_consensus":
+        if latest_consent is not None and objections:
+            addressed_map = await _addressed_objection_map(session, latest_consent.id)
+            unaddressed_objections = [p for p in objections if _find_addressed_record(p, addressed_map) is None]
+        called_at = getattr(proposal, "rough_consensus_called_at", None)
+        confirm_ends_at = getattr(proposal, "rough_consensus_confirm_ends_at", None)
+        window_ended = called_at is not None and confirm_ends_at is not None and confirm_ends_at <= now_dt
+        consent_met = (not policy["consent_required"]) or (
+            latest_consent is not None
+            and len(active_positions) >= quorum
+            and not unaddressed_objections
+            and not appeals
+            and window_ended
+        )
+    else:
+        called_at = None
+        confirm_ends_at = None
+        window_ended = False
+        consent_met = (not policy["consent_required"]) or (
+            latest_consent is not None
+            and len(active_positions) >= quorum
+            and not objections
+            and not appeals
+            and not (mode == "consensus" and stand_asides)
+        )
 
     # --- Test gate: declared cases must each show met evidence on this version ---
     declared_cases: list[str] = policy["test_cases"]
@@ -637,6 +981,13 @@ async def proposal_gate_status(session, proposal: Proposal) -> dict:
             # "proposal" / "agreement" when declared there (the policy's source), else "default".
             "quorum_source": policy_source if policy["consent_quorum"] else "default",
             "open_objections": len(objections),
+            "unaddressed_objections": len(unaddressed_objections),
+            "addressed_objections": len(objections) - len(unaddressed_objections),
+            "open_appeals": len(appeals),
+            "appeal_hold": bool(appeals),
+            "rough_consensus_called_at": called_at.isoformat() if called_at else None,
+            "rough_consensus_confirm_ends_at": confirm_ends_at.isoformat() if confirm_ends_at else None,
+            "rough_consensus_window_ended": window_ended,
         },
         "test": {
             "met": test_met,
@@ -750,6 +1101,9 @@ async def record_consent_position(session, proposal: Proposal, *, member: Member
         kept.name, kept.position, kept.reason = member.display_name, position, reason
         for row in older:  # pre-dedupe duplicates (backfilled to this member) stay as withdrawn history
             row.position = "withdrawn"
+    # RFC 7282: any new substantive objection while rough_consensus_called_at is active resets the call.
+    if position == "object" and getattr(proposal, "rough_consensus_called_at", None) is not None:
+        _clear_rough_consensus_call(proposal)
     await session.flush()
     return record, await _settle_consent(session, proposal, record, member)
 
@@ -805,6 +1159,26 @@ def proposal_next_moves(proposal: Proposal, gates: dict, caller: Member | None, 
             "steward_only": move.steward_only,
             "blocked": blocked,
         })
+    if (
+        PROPOSAL_LIFECYCLE.canonical(proposal.status) == "consent"
+        and gates.get("consent", {}).get("mode") == "rough_consensus"
+        and not gates.get("policy", {}).get("test_cases")
+    ):
+        blocked = None
+        if not can_confirm_ratification(caller, proposal):
+            if is_proposal_author(caller, proposal):
+                blocked = "needs_another_steward"
+            else:
+                blocked = "steward_only"
+        if blocked != "steward_only":
+            moves.append({
+                "to": "ratified",
+                "ready": bool(gates["consent"]["met"]),
+                "gate": "consent",
+                "note_required": False,
+                "steward_only": True,
+                "blocked": blocked,
+            })
     return moves
 
 
@@ -901,6 +1275,17 @@ async def record_proposal_decision(session, proposal: Proposal, *, confirmed_by:
     session.add(record)
     await session.flush()
 
+    addressed_map = (
+        await _addressed_objection_map(session, latest_consent.id)
+        if latest_consent is not None
+        else {}
+    )
+    unheard_flags = (
+        (proposal.synergy_check or {}).get("unheard_power_flags")
+        if isinstance(proposal.synergy_check, dict)
+        else None
+    ) or {}
+
     for participant in participants:
         if consent_position(participant.position) in _WITHDRAWN_POSITIONS:
             continue
@@ -911,6 +1296,18 @@ async def record_proposal_decision(session, proposal: Proposal, *, confirmed_by:
             role=None,
             position=participant.position,
         ))
+        if consent_position(participant.position) in _BLOCKING_POSITIONS:
+            addressed = _find_addressed_record(participant, addressed_map)
+            flag_entry = unheard_flags.get(str(participant.member_id)) if participant.member_id else None
+            session.add(DecisionDissentRecord(
+                id=uuid.uuid4(),
+                decision_record_id=record.id,
+                objector=participant.name,
+                objection=participant.reason,
+                resolution=addressed.resolution if addressed is not None else None,
+                notes=flag_entry.get("note") if isinstance(flag_entry, dict) else None,
+                unheard_power_flag=bool(flag_entry.get("unheard_power_flag")) if isinstance(flag_entry, dict) else False,
+            ))
     session.add(DecisionSemanticTag(
         id=uuid.uuid4(),
         decision_record_id=record.id,

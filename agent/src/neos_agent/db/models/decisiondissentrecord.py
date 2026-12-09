@@ -41,5 +41,6 @@ class DecisionDissentRecord(TimestampMixin, Base):
     objection: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     resolution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    unheard_power_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     decision_record: Mapped[DecisionRecord] = relationship(back_populates="dissent_records")

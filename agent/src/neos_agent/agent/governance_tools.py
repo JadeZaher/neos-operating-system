@@ -57,11 +57,17 @@ from neos_agent.db.models import (
     TestSuccessCriterion,
     User,
 )
+from neos_agent.api.agreement_vocabulary import (
+    PREREQUISITE_SCOPES,
+    canonical_agreement_type,
+    default_review_date,
+)
 from neos_agent.api.agreements import CEREMONY_DENIED
+from neos_agent.api.agreements import _validate_prerequisite_domains as validate_prerequisite_domains
 from neos_agent.api.agreements import ends_review, parse_review_date, review_outcome_refusal  # G-Maint: review outcomes
 from neos_agent.api.agreements import gate_refusal as agreement_gate_refusal  # FX-Maint: the archive gate's words
 from neos_agent.api.errors import ApiError  # G-Maint
-from neos_agent.services.dates import aoe_today  # FX-Maint: the one date rule
+from neos_agent.services.dates import aoe_today, utc_today  # FX-Maint: the one date rule
 from neos_agent.services.member_lifecycle import counts_as_member
 from neos_agent.api.agreements import transition_agreement as conduct_agreement_transition
 from neos_agent.api.conflicts import TRIAGE_DENIED as CONFLICT_TRIAGE_DENIED, conflict_stage
@@ -95,6 +101,7 @@ from neos_agent.services.act_gates import (
     consent_position,
     current_position,
     move_authority_refusal,
+    normalize_act_policy,
     proposal_gate_status,
     proposal_next_moves,
     refuse_pending_member,
@@ -103,7 +110,11 @@ from neos_agent.services.act_gates import (
 )
 from neos_agent.services.act_gates import record_consent_position as engine_record_consent_position
 from neos_agent.services.act_gates import withdraw_consent_position as engine_withdraw_consent_position
-from neos_agent.services.agreement_consent import _PARTICIPATING_MEMBER_STATUSES, missing_agreement_consents
+from neos_agent.services.agreement_consent import (
+    _PARTICIPATING_MEMBER_STATUSES,
+    missing_agreement_consents,
+    synchronize_agreement_requirements,
+)
 from neos_agent.services.next_steps import (
     EXPLAIN_KINDS,
     agreement_next_step,
@@ -128,9 +139,6 @@ ECOSYSTEM_CHOICE = "Which ecosystem should this be in:"
 
 
 # Agreement status moves live in services/act_gates.py AGREEMENT_LIFECYCLE (update_agreement_status uses it).
-
-# Default review periods by agreement type (in months): the registry's own table (G-Maint).
-from neos_agent.api.agreement_vocabulary import REVIEW_INTERVAL_MONTHS as _REVIEW_MONTHS  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -610,6 +618,35 @@ async def create_agreement_draft(
                     "error": f"Affected party '{party}' is not an active member.",
                 }
 
+    try:
+        agreement_type = canonical_agreement_type(str(args["type"]))
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+
+    if args.get("requires_explicit_consent") is False:
+        return {"success": False, "error": "All agreements require explicit member consent."}
+
+    raw_scopes = args.get("prerequisite_scopes") or []
+    if not isinstance(raw_scopes, list):
+        return {"success": False, "error": "'prerequisite_scopes' must be a list."}
+    prereq_scopes = list(dict.fromkeys(str(value).strip().lower() for value in raw_scopes))
+    invalid_scopes = set(prereq_scopes) - PREREQUISITE_SCOPES
+    if invalid_scopes:
+        return {"success": False, "error": f"Unsupported prerequisite scopes: {', '.join(sorted(invalid_scopes))}"}
+
+    raw_domain_ids = args.get("prerequisite_domain_ids") or []
+    if not isinstance(raw_domain_ids, list):
+        return {"success": False, "error": "'prerequisite_domain_ids' must be a list."}
+    prereq_domain_uuids: list[uuid.UUID] = []
+    for raw_did in raw_domain_ids:
+        try:
+            prereq_domain_uuids.append(uuid.UUID(str(raw_did)))
+        except ValueError:
+            return {"success": False, "error": f"Invalid prerequisite_domain_id: '{raw_did}'."}
+    domain_error = await validate_prerequisite_domains(db, eco_id, prereq_domain_uuids)
+    if domain_error:
+        return {"success": False, "error": domain_error}
+
     # Resolve parent_agreement_id (business key → UUID)
     parent_uuid = None
     parent_agreement_id_str = args.get("parent_agreement_id")
@@ -620,8 +657,9 @@ async def create_agreement_draft(
         parent_uuid = parent_agr.id
 
     # Generate business key: AGR-{domain_prefix}-{year}-{seq}
+    created_today = utc_today()
     domain_prefix = args["domain"][:4].upper().replace(" ", "")
-    year = _today().year
+    year = created_today.year
     last_result = await db.execute(
         select(Agreement.agreement_id)
         .where(Agreement.ecosystem_id == eco_id)
@@ -633,9 +671,8 @@ async def create_agreement_draft(
     next_num = (int(last_id.split("-")[-1]) + 1) if last_id else 1
     agreement_id = f"AGR-{domain_prefix}-{year}-{next_num:03d}"
 
-    # Review date by type
-    review_months = _REVIEW_MONTHS.get(args["type"], 12)
-    review_date = _today() + timedelta(days=review_months * 30)
+    # Review date by type (same date rule as REST POST /agreements)
+    review_date = default_review_date(agreement_type, aoe_today())
 
     # Parse optional sunset_date
     sunset_date = None
@@ -649,9 +686,9 @@ async def create_agreement_draft(
         id=uuid.uuid4(),
         ecosystem_id=eco_id,
         agreement_id=agreement_id,
-        type=args["type"],
+        type=agreement_type,
         title=args["title"],
-        version="0.1",
+        version="1.0",
         status="draft",
         proposer=proposer_text,
         affected_parties=affected if affected else None,
@@ -662,10 +699,16 @@ async def create_agreement_draft(
         sunset_date=sunset_date,
         parent_agreement_id=parent_uuid,
         shared_ecosystem_ids=args.get("shared_ecosystem_ids"),
-        created_date=_today(),
+        created_date=created_today,
+        requires_explicit_consent=True,
+        prerequisite_scopes=prereq_scopes,
+        prerequisite_domain_ids=[str(did) for did in prereq_domain_uuids],
+        act_policy=normalize_act_policy(args.get("act_policy")),
     )
+    agr.version_fingerprint = generate_fingerprint(agr.title, agr.text, agr.version, agr.status)
     db.add(agr)
     await db.flush()
+    await synchronize_agreement_requirements(db, agr)
 
     return {
         "success": True,
@@ -673,9 +716,10 @@ async def create_agreement_draft(
             "id": str(agr.id),
             "agreement_id": agreement_id,
             "status": "draft",
-            "version": "0.1",
+            "version": "1.0",
             "review_date": str(review_date),
             "sunset_date": str(sunset_date) if sunset_date else None,
+            "act_policy": agr.act_policy,
             "link": _link("agreement", agr.id),
             "message": f"Agreement draft '{agreement_id}' created.",
             "next_step": "It is a draft. An ecosystem admin or owner opens the advice ceremony when it is ready.",
@@ -2300,9 +2344,24 @@ async def get_ecosystem(
 # TOOL 26: search_proposals
 # ===================================================================
 
-async def search_proposals(args: dict, db: AsyncSession, ecosystem_ids: list | None = None) -> dict:
+async def search_proposals(
+    args: dict,
+    db: AsyncSession,
+    ecosystem_ids: list | None = None,
+    *,
+    caller_user_id: uuid.UUID | None = None,
+) -> dict:
     """Search proposals in the scope by words in the title, status, author, type, domain or ecosystem (newest first)."""
     stmt = _scope(select(Proposal).options(selectinload(Proposal.ecosystem)), Proposal, ecosystem_ids)
+    caller_member_ids: list[uuid.UUID] = []
+    if caller_user_id is not None:
+        caller_member_ids = list((await db.scalars(
+            select(Member.id).where(Member.user_id == caller_user_id)
+        )).all())
+    quarantine_clauses = [Proposal.from_room.is_(False), Proposal.room_accepted_at.is_not(None)]
+    if caller_member_ids:
+        quarantine_clauses.append(Proposal.proposer_member_id.in_(caller_member_ids))
+    stmt = stmt.where(or_(*quarantine_clauses))
 
     if args.get("query"):
         stmt = stmt.where(or_(_contains(Proposal.title, args["query"]), _contains(Proposal.proposal_id, args["query"])))
@@ -2367,6 +2426,8 @@ async def get_proposal(
 
     gates = await proposal_gate_status(db, prop)
     caller = await _caller_row(db, caller_user_id, prop.ecosystem_id)
+    if prop.from_room and prop.room_accepted_at is None and (caller is None or prop.proposer_member_id != caller.id):
+        return {"success": False, "error": f"Proposal '{proposal_id}' not found."}
     you = await _proposal_standing(db, prop, caller)
 
     advice_rounds = [
@@ -3199,6 +3260,10 @@ GOVERNANCE_TOOLS: list[ToolDef] = [
                 "sunset_date": {"type": "string", "description": "When this agreement expires unless renewed (ISO date, YYYY-MM-DD)."},
                 "parent_agreement_id": {"type": "string", "description": "If this amends or supersedes an existing agreement, its id, AGR- key or title."},
                 "shared_ecosystem_ids": {"type": "array", "items": {"type": "string"}, "description": "Other ecosystems this agreement applies to (list of ecosystem UUID strings)."},
+                "requires_explicit_consent": {"type": "boolean", "description": "Whether explicit member consent is required (always true for agreements)."},
+                "prerequisite_scopes": {"type": "array", "items": {"type": "string"}, "description": "Scopes requiring consent before joining ('ecosystem', 'domain', 'collaboration')."},
+                "prerequisite_domain_ids": {"type": "array", "items": {"type": "string"}, "description": "Domain UUIDs in this ecosystem where this agreement is a prerequisite."},
+                "act_policy": {"type": "object", "description": "Optional ACT process configuration (advice_min_days, consent_quorum, test_days)."},
             },
             "required": ["title", "type", "domain", "text"],
         },
@@ -4714,5 +4779,5 @@ _PERSONAL_OPERATOR_TOOLS = _operator_definitions(ToolDef)
 GOVERNANCE_TOOLS.extend(_PERSONAL_OPERATOR_TOOLS)
 _TOOL_HANDLERS.update({tool.name: tool.handler for tool in _PERSONAL_OPERATOR_TOOLS})
 CALLER_SCOPED_TOOLS = CALLER_SCOPED_TOOLS | {tool.name for tool in _PERSONAL_OPERATOR_TOOLS if tool.name not in _OPERATOR_READS}
-CALLER_AWARE_TOOLS = CALLER_AWARE_TOOLS | _OPERATOR_READS
+CALLER_AWARE_TOOLS = CALLER_AWARE_TOOLS | _OPERATOR_READS | {"search_proposals"}
 CONFIRMATION_TOOLS = CONFIRMATION_TOOLS | _OPERATOR_CONFIRMED

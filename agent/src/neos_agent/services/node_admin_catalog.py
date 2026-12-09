@@ -49,9 +49,19 @@ WRITABLE = {
     "agent_sessions": "archived status ended_at",
     "member_onboarding": "member_id facilitator mentor_id checklist_items completion_percentage",
     "member_decisions": "state",
+    "governance_events": "ecosystem_id domain_id title description event_type start_at end_at timezone location meeting_url visibility is_join_event join_stage linked_record_kind linked_record_id status",
+    "event_rsvps": "event_id member_id status reminder_minutes",
+    "event_alerts": "ecosystem_id source_kind source_id title remind_before_minutes channels fire_at status",
+    "automation_rules": "ecosystem_id scope name description trigger_type trigger_config action_type action_config enabled",
+    "proposal_alternatives": "ecosystem_id proposal_id title proposed_change rationale status",
+    "proposal_templates": "ecosystem_id slug name proposal_type description fields is_active",
+    "circle_charters": "ecosystem_id domain_id title status is_primary version sections required_badges joining_note completeness",
+    "circle_charter_members": "charter_id member_id role",
+    "circle_charter_petitions": "ecosystem_id target_charter_id source_charter_id message status",
 }
-WRITABLE["ecosystems"] += " uaf_agreement_id"
-WRITABLE["agreements"] += " act_policy"
+WRITABLE["ecosystems"] += " uaf_agreement_id lock_direct_agreement_edits canon_pack_slug"
+WRITABLE["agreements"] += " act_policy plain_summary canon_pack_slug"
+WRITABLE["proposals"] += " template_id template_answers"
 
 # Human attestations and historical artifacts retain their original evidence.
 EVIDENCE = frozenset({
@@ -60,9 +70,12 @@ EVIDENCE = frozenset({
     "advice_logs", "advice_entries", "advice_non_respondents", "consent_records", "consent_participants",
     "consent_integration_rounds", "consent_objections_addressed", "test_reports", "test_success_criteria",
     "decision_dissent_records", "decision_participants", "decision_semantic_tags", "collaboration_approvals",
-    "quiz_results", "conversation_links",
+    "quiz_results", "conversation_links", "proposal_temperature_polls", "circle_charter_solution_marks",
 })
-SECURITY = frozenset({"auth_sessions", "auth_challenges", "agent_tokens", "push_subscriptions"})
+SECURITY = frozenset({
+    "auth_sessions", "auth_challenges", "agent_tokens", "push_subscriptions",
+    "calendar_feed_tokens", "user_device_keys", "user_external_identities",
+})
 INTERNAL = frozenset({"node_admins", "node_admin_actions", "node_admin_snapshots", "ecosystem_admins"})
 INTERNAL = INTERNAL | {"orientation_chat_sessions", "matching_consents", "ecosystem_matching_profiles", "matching_answers", "matching_assessments"}
 INTERNAL = INTERNAL | {
@@ -70,7 +83,20 @@ INTERNAL = INTERNAL | {
     "notification_contacts", "notification_challenges", "engagement_push_devices", "notification_deliveries",
     "notification_consumptions", "notification_webhook_receipts", "notification_rate_limits",
 }
-SECRET_FIELDS = frozenset({"password_hash", "phone", "oauth_id", "share_token", "token_hash", "token", "challenge", "challenge_text", "endpoint", "p256dh", "p256dh_key", "auth_key", "auth", "keys", "subscription", "subscription_json", "secret", "session_id", "auth_session_id", "ip_address", "user_agent", "cookie", "access_token", "refresh_token"})
+INTERNAL = INTERNAL | {
+    "ecosystem_bridge_links", "member_bridge_links", "bridge_draft_confirmations",
+    "bridge_notice_outbox", "bridge_onboarding_handoffs",
+    "device_guest_journeys", "external_ticket_nonces",
+    "azoa_ecosystem_configs", "azoa_member_preferences", "azoa_agreement_bindings",
+    "azoa_enforcement_outbox", "azoa_active_effects",
+}
+SECRET_FIELDS = frozenset({
+    "password_hash", "phone", "oauth_id", "share_token", "token_hash", "token", "challenge", "challenge_text",
+    "endpoint", "p256dh", "p256dh_key", "auth_key", "auth", "keys", "subscription", "subscription_json",
+    "secret", "session_id", "auth_session_id", "ip_address", "user_agent", "cookie", "access_token",
+    "refresh_token", "inbound_token_hash", "outbound_signing_secret", "pair_code_hash", "encrypted_bridge_key",
+    "pin_hash", "azoa_api_key", "linkage_signature", "stepup_envelope_json",
+})
 SETTING_KEYS = frozenset({"ctc_map", "sharesneeds_categories", "shares_needs_categories"})
 LIST_FIELDS = ("id", "name", "title", "display_name", "username", "badge_name", "user_id", "member_id", "ecosystem_id", "status", "current_status", "active", "is_active", "archived", "created_at", "updated_at")
 

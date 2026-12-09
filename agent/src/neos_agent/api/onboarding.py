@@ -21,6 +21,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from neos_agent.db.models import (
+    Agreement,
+    AgreementMemberConsent,
     Ecosystem,
     Member,
     MemberOnboarding,
@@ -30,7 +32,7 @@ from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
 from neos_agent.api.policy import can_manage_onboarding, can_read_onboarding_record, can_record_onboarding_consent
 from neos_agent.services import dates
-from neos_agent.services.agreement_consent import missing_agreement_consents
+from neos_agent.services.agreement_consent import missing_agreement_consents, required_agreements_for_scope
 from neos_agent.services.member_lifecycle import agreement_brief
 from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_pagination
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
@@ -192,7 +194,10 @@ async def list_newcomers(request: Request):
                 "ecosystem_name": ecosystem_name,
                 "current_status": member.current_status,
                 "joined_at": member.created_at.isoformat() if member.created_at else None,
-                "required_agreements": [agreement_brief(agreement) for agreement in missing],
+                "required_agreements": [
+                    {**agreement_brief(agreement), "plain_summary": agreement.plain_summary}
+                    for agreement in missing
+                ],
                 "orientation_status": progress.get(member.id, "not_started"),
                 "join_gates": gates,
                 "stuck": member.current_status == "pending_consent" and gates["eligible"],
@@ -322,3 +327,213 @@ async def submit_section_consent(request: Request, member_id: uuid.UUID):
         caller_can_record=True,
     )
     return json(state.model_dump(mode="json"))
+
+
+# ---------------------------------------------------------------------------
+# Yes / Let's Talk Agreement Walkthrough Consent & Steward Resolution
+# ---------------------------------------------------------------------------
+
+
+def _serialize_walkthrough_consent(consent: AgreementMemberConsent | None) -> dict | None:
+    if consent is None:
+        return None
+    return {
+        "id": str(consent.id),
+        "agreement_id": str(consent.agreement_id),
+        "member_id": str(consent.member_id),
+        "agreement_version": consent.agreement_version,
+        "consent_stance": consent.consent_stance,
+        "talk_note": consent.talk_note,
+        "talk_resolved_at": consent.talk_resolved_at.isoformat() if consent.talk_resolved_at else None,
+        "attested_at": consent.attested_at.isoformat() if consent.attested_at else None,
+        "withdrawn_at": consent.withdrawn_at.isoformat() if consent.withdrawn_at else None,
+    }
+
+
+@onboarding_api_bp.get("/agreements/<ecosystem_id:uuid>")
+@authenticated
+async def list_onboarding_agreements(request: Request, ecosystem_id: uuid.UUID):
+    """GET /api/v1/onboarding/agreements/:ecosystem_id -- Required onboarding agreements with `plain_summary` and member's stance."""
+    async with request.app.ctx.db() as session:
+        member = await caller_in(session, request, ecosystem_id)
+        if member is None:
+            raise ApiError(404, "Ecosystem membership not found")
+        agreements = await required_agreements_for_scope(session, ecosystem_id, "ecosystem")
+        consents_by_key: dict[tuple[uuid.UUID, str], AgreementMemberConsent] = {}
+        if agreements:
+            rows = (await session.execute(
+                select(AgreementMemberConsent).where(
+                    AgreementMemberConsent.member_id == member.id,
+                    AgreementMemberConsent.agreement_id.in_([a.id for a in agreements]),
+                )
+            )).scalars().all()
+            for row in rows:
+                consents_by_key[(row.agreement_id, row.agreement_version)] = row
+
+        items = []
+        for agr in agreements:
+            consent = consents_by_key.get((agr.id, agr.version))
+            items.append({
+                "id": str(agr.id),
+                "agreement_id": agr.agreement_id,
+                "title": agr.title,
+                "version": agr.version,
+                "version_fingerprint": agr.version_fingerprint,
+                "plain_summary": agr.plain_summary,
+                "text": agr.text,
+                "consent": _serialize_walkthrough_consent(consent),
+            })
+
+    return json({
+        "ecosystem_id": str(ecosystem_id),
+        "member_status": member.current_status,
+        "items": items,
+    })
+
+
+@onboarding_api_bp.post("/agreements/<agreement_id:uuid>/consent")
+@authenticated
+async def submit_agreement_walkthrough_consent(request: Request, agreement_id: uuid.UUID):
+    """POST /api/v1/onboarding/agreements/:agreement_id/consent -- Record `yes` or `lets_talk` + `talk_note`.
+
+    `lets_talk` records the member's question for stewards while keeping `withdrawn_at` set so
+    `join_gates` never prematurely activates membership until the member flips to `yes`.
+    """
+    body = request.json or {}
+    stance = str(body.get("consent_stance") or "yes").strip().lower()
+    if stance not in ("yes", "lets_talk"):
+        raise ApiError(400, "'consent_stance' must be 'yes' or 'lets_talk'.")
+    talk_note = str(body.get("talk_note") or "").strip() or None
+    attestation = str(body.get("attestation") or "").strip()
+
+    async with request.app.ctx.db() as session:
+        agreement = await session.get(Agreement, agreement_id)
+        if agreement is None:
+            raise ApiError(404, "Agreement not found")
+        member = await caller_in(session, request, agreement.ecosystem_id)
+        if member is None:
+            raise ApiError(404, "Agreement not found")
+
+        now = _dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None)
+
+        if stance == "lets_talk":
+            if not talk_note:
+                raise ApiError(400, "'talk_note' is required when consent_stance is 'lets_talk'.")
+            consent = await session.scalar(
+                select(AgreementMemberConsent)
+                .where(
+                    AgreementMemberConsent.agreement_id == agreement.id,
+                    AgreementMemberConsent.member_id == member.id,
+                    AgreementMemberConsent.agreement_version == agreement.version,
+                )
+                .with_for_update()
+            )
+            if consent is None:
+                consent = AgreementMemberConsent(
+                    id=uuid.uuid4(),
+                    agreement_id=agreement.id,
+                    member_id=member.id,
+                    agreement_version=agreement.version,
+                    attestation=attestation or f"Question raised: {talk_note[:240]}",
+                    attested_at=now,
+                    withdrawn_at=now,
+                    withdrawal_reason="lets_talk",
+                    consent_stance="lets_talk",
+                    talk_note=talk_note,
+                    talk_resolved_at=None,
+                )
+                session.add(consent)
+            else:
+                consent.consent_stance = "lets_talk"
+                consent.talk_note = talk_note
+                consent.talk_resolved_at = None
+                consent.withdrawn_at = now
+                consent.withdrawal_reason = "lets_talk"
+                if attestation:
+                    consent.attestation = attestation
+                consent.attested_at = now
+            await session.commit()
+            await session.refresh(consent)
+            await session.refresh(member)
+        else:
+            from neos_agent.api.agreements import record_member_consent
+
+            consent = await record_member_consent(
+                session,
+                agreement,
+                member,
+                attestation or f"I consent to {agreement.title} v{agreement.version}",
+            )
+            if consent.consent_stance == "lets_talk" or consent.talk_note:
+                consent.talk_resolved_at = consent.talk_resolved_at or now
+            consent.consent_stance = "yes"
+            await session.commit()
+            await session.refresh(consent)
+            await session.refresh(member)
+
+    return json({
+        "agreement_id": str(agreement.id),
+        "plain_summary": agreement.plain_summary,
+        "member_status": member.current_status,
+        "consent": _serialize_walkthrough_consent(consent),
+    })
+
+
+@onboarding_api_bp.get("/lets-talk")
+@authenticated
+async def list_lets_talk_notes(request: Request):
+    """GET /api/v1/onboarding/lets-talk -- Steward queue of open `lets_talk` agreement questions."""
+    async with request.app.ctx.db() as session:
+        eco_ids = await _stewarded_ecosystem_ids(session, request, get_authorized_ecosystem_ids(request))
+        if not eco_ids:
+            raise ApiError(403, STEWARDS_ONLY)
+        rows = (await session.execute(
+            select(AgreementMemberConsent, Agreement, Member)
+            .join(Agreement, Agreement.id == AgreementMemberConsent.agreement_id)
+            .join(Member, Member.id == AgreementMemberConsent.member_id)
+            .where(
+                Agreement.ecosystem_id.in_(eco_ids),
+                AgreementMemberConsent.consent_stance == "lets_talk",
+                AgreementMemberConsent.talk_resolved_at.is_(None),
+            )
+            .order_by(AgreementMemberConsent.updated_at.desc())
+        )).all()
+
+    items = [
+        {
+            **_serialize_walkthrough_consent(consent),
+            "ecosystem_id": str(agreement.ecosystem_id),
+            "agreement_title": agreement.title,
+            "plain_summary": agreement.plain_summary,
+            "member_display_name": member.display_name,
+            "member_status": member.current_status,
+        }
+        for consent, agreement, member in rows
+    ]
+    return json({"items": items, "total": len(items)})
+
+
+@onboarding_api_bp.post("/lets-talk/<consent_id:uuid>/resolve")
+@authenticated
+async def resolve_lets_talk_note(request: Request, consent_id: uuid.UUID):
+    """POST /api/v1/onboarding/lets-talk/:consent_id/resolve -- Steward marks a `lets_talk` discussion resolved.
+
+    Does NOT grant consent on behalf of the member (consent remains self-attested).
+    """
+    async with request.app.ctx.db() as session:
+        row = (await session.execute(
+            select(AgreementMemberConsent, Agreement)
+            .join(Agreement, Agreement.id == AgreementMemberConsent.agreement_id)
+            .where(AgreementMemberConsent.id == consent_id)
+        )).first()
+        if row is None:
+            raise ApiError(404, "Agreement consent note not found")
+        consent, agreement = row
+        caller = await caller_in(session, request, agreement.ecosystem_id)
+        if not can_manage_onboarding(caller, agreement.ecosystem_id):
+            raise ApiError(403, STEWARDS_ONLY)
+        consent.talk_resolved_at = _dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None)
+        await session.commit()
+        await session.refresh(consent)
+
+    return json(_serialize_walkthrough_consent(consent))

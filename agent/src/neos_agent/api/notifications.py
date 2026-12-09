@@ -8,19 +8,75 @@ Returns JSON responses only.
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import logging
+import socket
+from urllib.parse import urlsplit
 
 from sanic import Blueprint, json
 from sanic.request import Request
 from sqlalchemy import select, delete
 
 from neos_agent.db.models import PushSubscription
+from neos_agent.services.engagement_providers import validate_push_destination
 
 from .helpers import require_auth
 
 logger = logging.getLogger(__name__)
 
 notifications_api_bp = Blueprint("notifications_api", url_prefix="/api/v1/notifications")
+
+_ALLOWED_PUSH_HOSTS = frozenset({
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "web.push.apple.com",
+})
+_ALLOWED_PUSH_SUFFIXES = (
+    ".push.services.mozilla.com",
+    ".push.apple.com",
+    ".notify.windows.com",
+)
+
+
+async def _validate_push_endpoint(
+    endpoint: str,
+    p256dh: str | None = None,
+    auth: str | None = None,
+    *,
+    resolver=None,
+) -> None:
+    """Validate a Web Push endpoint URL (and optional keys) against SSRF."""
+    if not isinstance(endpoint, str) or not endpoint.strip() or len(endpoint) > 2048:
+        raise ValueError("Unsupported browser push endpoint")
+    if p256dh is not None and auth is not None:
+        await validate_push_destination(endpoint, p256dh, auth, resolver=resolver)
+        return
+    try:
+        parsed = urlsplit(endpoint)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Unsupported browser push endpoint") from exc
+    if (
+        parsed.scheme != "https"
+        or not host
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or parsed.fragment
+        or not parsed.path
+        or host.endswith(".")
+        or not (
+            host in _ALLOWED_PUSH_HOSTS
+            or any(host.endswith(sfx) and host != sfx[1:] for sfx in _ALLOWED_PUSH_SUFFIXES)
+        )
+    ):
+        raise ValueError("Unsupported browser push endpoint")
+    lookup = resolver or asyncio.get_running_loop().getaddrinfo
+    answers = await lookup(host, 443, type=socket.SOCK_STREAM)
+    if not answers or any(not ipaddress.ip_address(row[4][0]).is_global for row in answers):
+        raise ValueError("Unsupported browser push destination")
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +100,11 @@ async def subscribe(request: Request):
 
     if not endpoint or not p256dh or not auth:
         return json({"error": "endpoint, keys.p256dh, and keys.auth are required"}, status=400)
+
+    try:
+        await _validate_push_endpoint(endpoint, p256dh, auth)
+    except (ValueError, OSError) as exc:
+        return json({"error": str(exc)}, status=400)
 
     async with request.app.ctx.db() as session:
         # Check for existing subscription with same member + endpoint

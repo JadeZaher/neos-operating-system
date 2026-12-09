@@ -162,10 +162,12 @@ OUTSIDER = uuid.uuid4()
 OWNER = uuid.uuid4()
 PENDING = uuid.uuid4()
 NODE = uuid.uuid4()
+STEWARD = uuid.uuid4()
 PEOPLE = {
     "founder": (FOUNDER, "user", "active", "co_creator"),
     "peer": (PEER, "user", "active", None),
     "outsider": (OUTSIDER, "user", "active", None),
+    "steward": (STEWARD, "mod", "active", None),
     "owner": (OWNER, "owner", "active", None),
     "pending": (PENDING, "user", "pending_consent", None),
     "node": (NODE, "user", "active", None),
@@ -260,7 +262,7 @@ async def _links_of(session, ecosystem_id):
     return {(row.member_id, row.designation) for row in rows}
 
 
-async def test_non_admins_cannot_grant_and_self_removal_can_leave_none(api):
+async def test_non_admins_cannot_grant_and_last_admin_cannot_be_removed(api):
     body = {"member_id": str(PEER), "designation": "external"}
     refused = await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins", json=body)
     assert refused.status == 403 and refused.json["code"] == "ADMIN_REQUIRED"
@@ -278,13 +280,13 @@ async def test_non_admins_cannot_grant_and_self_removal_can_leave_none(api):
     assert (await _call(api, "delete", "owner", f"/api/v1/ecosystems/{ECO}/admins/{PEER}?designation=external")).status == 403
     moved = await _call(api, "put", "peer", f"/api/v1/ecosystems/{ECO}/admins/{PEER}", json={"designation": "internal"})
     assert moved.status == 200
-    # The founder removes their own links. The ecosystem can be left with one admin, then with none.
+    # The founder removes their own links while peer remains active; peer cannot remove the last remaining link.
     assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=internal")).status == 200
     assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=external")).status == 200
-    assert (await _call(api, "delete", "peer", f"/api/v1/ecosystems/{ECO}/admins/{PEER}?designation=internal")).status == 200
+    last_del = await _call(api, "delete", "peer", f"/api/v1/ecosystems/{ECO}/admins/{PEER}?designation=internal")
+    assert last_del.status == 409 and last_del.json["code"] == "LAST_ADMIN"
     async with api.ctx.db() as session:
-        assert await _links_of(session, ECO) == set()
-    assert (await _call(api, "get", None, f"/api/v1/communities/{ECO}")).json["owner"] is None
+        assert await _links_of(session, ECO) == {(PEER, "internal")}
 
 
 async def test_public_contact_is_the_external_rep_and_is_the_only_person_a_pending_account_can_message(api):
@@ -332,52 +334,56 @@ async def test_only_the_admin_or_a_node_admin_can_remove_a_link(api):
     refused = await _call(api, "delete", "owner", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=external")
     assert refused.status == 403 and refused.json["code"] == "ADMIN_REQUIRED"
     assert (await _call(api, "put", "owner", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}", json={"designation": "internal"})).status == 403
+    # Grant peer internal so removing founder's links does not violate the last-admin floor.
+    assert (await _call(api, "post", "founder", f"/api/v1/ecosystems/{ECO}/admins", json={"member_id": str(PEER), "designation": "internal"})).status == 201
     assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=internal")).status == 200
     removed = await _call(api, "delete", "node", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=external")
     assert removed.status == 200
+    # Even a node admin cannot remove the last remaining admin link.
+    last_refused = await _call(api, "delete", "node", f"/api/v1/ecosystems/{ECO}/admins/{PEER}?designation=internal")
+    assert last_refused.status == 409 and last_refused.json["code"] == "LAST_ADMIN"
     async with api.ctx.db() as session:
-        assert await _links_of(session, ECO) == set()
+        assert await _links_of(session, ECO) == {(PEER, "internal")}
         claimed = await session.scalar(select(func.count(MemberStatusTransition.id)).where(
             MemberStatusTransition.notes == "node admin"))
     assert claimed == 1
 
 
-async def test_active_members_claim_vacant_seats_and_a_held_seat_is_refused(api):
-    for designation in ("internal", "external"):
-        assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation={designation}")).status == 200
-    assert (await _call(api, "get", None, f"/api/v1/communities/{ECO}")).json["owner"] is None
-    pending = await _call(api, "post", "pending", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})
+async def test_only_stewards_claim_vacant_seats_and_a_held_seat_is_refused(api):
+    # Founder steps down from external (leaving internal held so external is vacant).
+    assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=external")).status == 200
+    pending = await _call(api, "post", "pending", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
     assert pending.status == 403
-    internal = await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})
-    assert internal.status == 201
-    held = await _call(api, "post", "peer", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})
-    assert held.status == 403 and held.json["code"] == "SEAT_HELD"
-    external = await _call(api, "post", "peer", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
+    plain = await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
+    assert plain.status == 403 and plain.json["code"] == "ADMIN_REQUIRED"
+    external = await _call(api, "post", "steward", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
     assert external.status == 201
+    held = await _call(api, "post", "owner", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
+    assert held.status == 403 and held.json["code"] == "SEAT_HELD"
+    # Founder can now step down from internal because steward holds external; owner claims vacant internal.
+    assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation=internal")).status == 200
+    internal = await _call(api, "post", "owner", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})
+    assert internal.status == 201
     async with api.ctx.db() as session:
-        assert await _links_of(session, ECO) == {(OUTSIDER, "internal"), (PEER, "external")}
-    assert (await _call(api, "delete", "outsider", f"/api/v1/ecosystems/{ECO}/admins/{OUTSIDER}?designation=internal")).status == 200
-    assert (await _call(api, "delete", "peer", f"/api/v1/ecosystems/{ECO}/admins/{PEER}?designation=external")).status == 200
-    both = await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "both"})
-    assert both.status == 201
-    held_again = await _call(api, "post", "peer", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "external"})
-    assert held_again.status == 403 and held_again.json["code"] == "SEAT_HELD"
-    async with api.ctx.db() as session:
-        assert await _links_of(session, ECO) == {(OUTSIDER, "internal"), (OUTSIDER, "external")}
+        assert await _links_of(session, ECO) == {(OWNER, "internal"), (STEWARD, "external")}
         assert await session.scalar(select(func.count(MemberStatusTransition.id)).where(
-            MemberStatusTransition.notes == "self-claim")) == 4
+            MemberStatusTransition.notes == "self-claim")) == 2
 
 
 async def test_plain_member_creates_a_quiz_only_while_the_ecosystem_has_no_admin(api):
     quiz = {"title": "How we decide", "ecosystem_id": str(ECO)}
     gated = await _call(api, "post", "outsider", "/api/v1/quizzes", json=quiz)
     assert gated.status == 403
-    for designation in ("internal", "external"):
-        assert (await _call(api, "delete", "founder", f"/api/v1/ecosystems/{ECO}/admins/{FOUNDER}?designation={designation}")).status == 200
+    # Simulate an unseeded legacy ecosystem with zero EcosystemAdmin rows.
+    async with api.ctx.db() as session:
+        await session.execute(EcosystemAdmin.__table__.delete().where(EcosystemAdmin.ecosystem_id == ECO))
+        await session.commit()
     assert (await _call(api, "post", "pending", "/api/v1/quizzes", json=quiz)).status == 403
     opened = await _call(api, "post", "outsider", "/api/v1/quizzes", json=quiz)
     assert opened.status == 201 and opened.json["title"] == "How we decide"
-    assert (await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})).status == 201
+    # Plain member cannot claim the admin seat; steward claims it and restores quiz gating.
+    assert (await _call(api, "post", "outsider", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})).status == 403
+    assert (await _call(api, "post", "steward", f"/api/v1/ecosystems/{ECO}/admins/claim", json={"designation": "internal"})).status == 201
     assert (await _call(api, "post", "peer", "/api/v1/quizzes", json={"title": "Another", "ecosystem_id": str(ECO)})).status == 403
 
 
@@ -392,8 +398,8 @@ async def test_concurrent_claims_of_one_vacant_seat_leave_a_single_holder(tmp_pa
         session.add_all([User(id=first, display_name="First"), User(id=second, display_name="Second")])
         await session.flush()
         session.add_all([
-            Member(id=first, ecosystem_id=eco_id, user_id=first, member_id="M1", display_name="First", current_status="active", role="user"),
-            Member(id=second, ecosystem_id=eco_id, user_id=second, member_id="M2", display_name="Second", current_status="active", role="user"),
+            Member(id=first, ecosystem_id=eco_id, user_id=first, member_id="M1", display_name="First", current_status="active", role="mod"),
+            Member(id=second, ecosystem_id=eco_id, user_id=second, member_id="M2", display_name="Second", current_status="active", role="mod"),
         ])
         await session.commit()
 

@@ -243,7 +243,7 @@ async def organization_for(session, row, seen=None):
     if hasattr(row, "ecosystem_id"):
         return row.ecosystem_id
     models = {mapper.class_.__tablename__: mapper.class_ for mapper in Base.registry.mappers}
-    for name in ("proposal_id", "agreement_id", "domain_id", "source_domain_id", "team_id", "member_id", "conflict_case_id", "conversation_id", "advice_log_id", "consent_record_id", "integration_round_id", "test_report_id", "decision_record_id", "quiz_id", "course_id", "collaboration_id"):
+    for name in ("proposal_id", "agreement_id", "domain_id", "source_domain_id", "team_id", "member_id", "conflict_case_id", "conversation_id", "advice_log_id", "consent_record_id", "integration_round_id", "test_report_id", "decision_record_id", "quiz_id", "course_id", "collaboration_id", "event_id", "charter_id"):
         column = row.__table__.columns.get(name)
         if column is None or not column.foreign_keys or getattr(row, name, None) is None:
             continue
@@ -357,7 +357,7 @@ async def list_resources(factory, user_id, key, *, organization_id=None, search=
             query = query.where(or_(*terms) if terms else False)
         primary = next(iter(spec.model.__table__.primary_key.columns))
         query = query.order_by(getattr(spec.model, primary.name))
-        parent_scoped = bool(organization_id and not direct_scope and key not in {"users", "auth_sessions", "auth_challenges", "agent_tokens", "app_settings"})
+        parent_scoped = bool(organization_id and not direct_scope and key not in {"users", "auth_sessions", "auth_challenges", "agent_tokens", "calendar_feed_tokens", "user_device_keys", "user_external_identities", "app_settings"})
         truncated = False
         if parent_scoped:
             candidates = (await session.scalars(query.limit(1001))).all()
@@ -458,7 +458,7 @@ async def execute_command(factory, user_id, data, *, source="ui", correlation_id
         event = audit_event(actor, action, key, identifier, organization, reason=reason, source=source, fields=values,
                             summary={"administrative_correction": True}, correlation_id=correlation_id)
         if action == "revoke":
-            if key == "agent_tokens":
+            if key in {"agent_tokens", "calendar_feed_tokens", "user_device_keys", "user_external_identities"}:
                 row.revoked_at = now()
             elif key == "push_subscriptions":
                 row.enabled = False

@@ -487,6 +487,7 @@ async def test_an_unfinished_orientation_stays_in_next_steps_after_the_questionn
     assert ("start_orientation", "Walk through OmniOne's orientation") in actions
 
 
+@pytest.mark.usefixtures("agreement_only")
 @pytest.mark.parametrize("who, expected", [
     ("nia", [("consent_to_join", "Consent to Universal Agreement Field")]),  # an agreement is still missing
     ("tess", [("finish_joining", "Finish joining Escherbridge")]),  # nothing is left: she checks her membership
@@ -532,6 +533,7 @@ async def test_newcomers_reach_a_steward_whose_selected_ecosystem_is_another(wor
     assert [(item["display_name"], item["ecosystem_name"]) for item in listed.json["items"]] == [("Tess", "Escherbridge")]
 
 
+@pytest.mark.usefixtures("agreement_only")
 async def test_a_pending_newcomer_is_asked_to_consent_by_the_assistant_queue(world):
     from neos_agent.agent.governance_tools import execute_tool
 

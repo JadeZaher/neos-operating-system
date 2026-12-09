@@ -8,11 +8,14 @@ JSON responses only (no HTML rendering or redirects).
 
 from __future__ import annotations
 
+from collections import deque
 import hashlib
 import hmac
 import logging
+import math
 import os
 import re
+import time
 import uuid
 import datetime as _dt
 from datetime import timedelta, timezone
@@ -48,18 +51,92 @@ auth_api_bp = Blueprint("auth_api", url_prefix="/api/v1/auth")
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,50}$")
 
 
-def _hash_password(password: str) -> str:
-    """Hash a password with PBKDF2-SHA256 and a random salt."""
+PBKDF2_ITERATIONS = 600_000
+_LEGACY_PBKDF2_ITERATIONS = 100_000
+_DUMMY_PASSWORD_HASH = f"pbkdf2_sha256${PBKDF2_ITERATIONS}$" + ("a5" * 16) + "$" + ("5a" * 32)
+
+AUTH_RATE_LIMITS: dict[str, tuple[int, float]] = {
+    "login": (10, 60.0),
+    "register": (10, 60.0),
+    "challenge": (20, 60.0),
+}
+
+
+class SlidingWindowRateLimiter:
+    """In-process sliding-window rate limiter keyed by (endpoint, client_ip)."""
+
+    def __init__(self, limits: dict[str, tuple[int, float]]) -> None:
+        self._limits = dict(limits)
+        self._hits: dict[tuple[str, str], deque[float]] = {}
+
+    def check(self, bucket: str, client_key: str, *, now: float | None = None) -> tuple[bool, int]:
+        limit, window = self._limits[bucket]
+        current = time.monotonic() if now is None else now
+        cutoff = current - window
+        key = (bucket, client_key)
+        q = self._hits.get(key)
+        if q is None:
+            q = deque()
+            self._hits[key] = q
+        while q and q[0] <= cutoff:
+            q.popleft()
+        if len(q) >= limit:
+            retry_after = max(1, int(math.ceil((q[0] + window) - current)))
+            return False, retry_after
+        q.append(current)
+        if len(self._hits) > 4096:
+            stale = [k for k, dq in self._hits.items() if not dq or dq[-1] <= cutoff]
+            for k in stale:
+                self._hits.pop(k, None)
+        return True, 0
+
+    def clear(self) -> None:
+        self._hits.clear()
+
+
+auth_rate_limiter = SlidingWindowRateLimiter(AUTH_RATE_LIMITS)
+
+
+def _client_rate_key(request: Request) -> str:
+    forwarded = request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return forwarded or request.remote_addr or getattr(request, "ip", "") or "local"
+
+
+def _check_auth_rate_limit(request: Request, bucket: str):
+    allowed, retry_after = auth_rate_limiter.check(bucket, _client_rate_key(request))
+    if not allowed:
+        return json(
+            {"error": "Too many authentication attempts. Please try again shortly.", "retry_after": retry_after},
+            status=429,
+            headers={"Retry-After": str(retry_after)},
+        )
+    return None
+
+
+def _hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
+    """Hash a password with PBKDF2-SHA256 (600k iterations) and a random 16-byte salt."""
     salt = os.urandom(16)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
-    return salt.hex() + ":" + key.hex()
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${salt.hex()}${key.hex()}"
 
 
 def _verify_password(password: str, stored: str) -> bool:
-    """Verify a password against a stored PBKDF2-SHA256 hash."""
-    salt_hex, key_hex = stored.split(":")
-    salt = bytes.fromhex(salt_hex)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
+    """Verify a password against a stored PBKDF2-SHA256 hash (600k or legacy 100k)."""
+    try:
+        if stored.startswith("pbkdf2_sha256$"):
+            _, iter_raw, salt_hex, key_hex = stored.split("$", 3)
+            iterations = int(iter_raw)
+        elif ":" in stored:
+            salt_hex, key_hex = stored.split(":", 1)
+            iterations = _LEGACY_PBKDF2_ITERATIONS
+        else:
+            return False
+        if iterations < 10_000 or iterations > 5_000_000:
+            return False
+        salt = bytes.fromhex(salt_hex)
+    except (TypeError, ValueError):
+        return False
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return hmac.compare_digest(key.hex(), key_hex)
 
 
@@ -204,6 +281,9 @@ async def api_challenge(request: Request):
     Accepts JSON: {"did": "did:key:z..."}
     Returns JSON: {"challenge": "<hex>"}
     """
+    limited = _check_auth_rate_limit(request, "challenge")
+    if limited is not None:
+        return limited
     body = request.json or {}
     did = body.get("did", "").strip()
 
@@ -342,7 +422,7 @@ async def api_verify(request: Request):
         cookie_value,
         httponly=True,
         secure=True,
-        samesite="None",
+        samesite="Lax",
         max_age=settings.SESSION_MAX_AGE_HOURS * 3600,
         path="/",
     )
@@ -390,8 +470,10 @@ async def api_me(request: Request):
         # Every membership row, any status: the client applies the active-only rule per ecosystem from these.
         member_rows = (await db.execute(select(Member).where(Member.user_id == user.id))).scalars().all()
         eco_ids = [row.ecosystem_id for row in member_rows]
-        standing = {row.ecosystem_id: (row.current_status, row.role, can_administer_ecosystem(row, row.ecosystem_id))
-                    for row in member_rows}
+        standing = {
+            row.ecosystem_id: (row.current_status, row.role, can_administer_ecosystem(row, row.ecosystem_id), row.profile)
+            for row in member_rows
+        }
 
         # The server's default row (oldest ACTIVE membership, else the oldest), as request.ctx.member without a selection.
         member = await default_member(db, user.id, selected_ids=[], authorized_ids=[])
@@ -441,9 +523,10 @@ async def api_me(request: Request):
     )
     payload = response_data.model_dump(mode="json")
     for item in payload["ecosystems"]:  # the caller's own standing there (api/AGENTS.md "Onboarding (G-Onboard)")
-        status, role, steward = standing.get(uuid.UUID(item["id"]), (None, None, False))
+        status, role, steward, profile = standing.get(uuid.UUID(item["id"]), (None, None, False, None))
         item["membership_status"], item["role"] = status, role
         item["is_steward"] = steward  # FX-Onboard: policy.can_administer_ecosystem there, so the client never re-derives it
+        item["profile"] = profile
     payload["is_platform_admin"] = bool(getattr(request.ctx, "platform_admin", False))  # set by G-Authority's middleware
     payload["is_node_admin"] = bool(getattr(request.ctx, "node_admin", False))
     payload["node_admin_badge"] = {"key": "node_admin", "label": "Node admin"} if payload["is_node_admin"] else None
@@ -492,6 +575,9 @@ async def api_login(request: Request):
     Accepts JSON: {"username": "...", "password": "..."}
     Returns JSON: AuthVerifyResponse with member info + sets neos_session cookie.
     """
+    limited = _check_auth_rate_limit(request, "login")
+    if limited is not None:
+        return limited
     body = request.json or {}
     try:
         payload = LoginRequest(**body)
@@ -513,10 +599,14 @@ async def api_login(request: Request):
         user = result.scalar_one_or_none()
 
         if user is None or user.disabled_at is not None or not user.password_hash:
+            _verify_password(password, _DUMMY_PASSWORD_HASH)
             return json({"error": "Invalid username or password"}, status=401)
 
         if not _verify_password(password, user.password_hash):
             return json({"error": "Invalid username or password"}, status=401)
+
+        if not user.password_hash.startswith(f"pbkdf2_sha256${PBKDF2_ITERATIONS}$"):
+            user.password_hash = _hash_password(password)
 
         # Load a member for the response
         member_result = await session.execute(
@@ -553,7 +643,7 @@ async def api_login(request: Request):
         cookie_value,
         httponly=True,
         secure=True,
-        samesite="None",
+        samesite="Lax",
         max_age=settings.SESSION_MAX_AGE_HOURS * 3600,
         path="/",
     )
@@ -568,6 +658,9 @@ async def api_register(request: Request):
     Returns JSON: AuthVerifyResponse with member info plus the consent-gate keys of
     POST /ecosystems/:id/join (status, required_agreements); sets neos_session cookie.
     """
+    limited = _check_auth_rate_limit(request, "register")
+    if limited is not None:
+        return limited
     body = request.json or {}
     username = (body.get("username") or "").strip()
     password = body.get("password") or ""
@@ -658,7 +751,7 @@ async def api_register(request: Request):
         cookie_value,
         httponly=True,
         secure=True,
-        samesite="None",
+        samesite="Lax",
         max_age=settings.SESSION_MAX_AGE_HOURS * 3600,
         path="/",
     )

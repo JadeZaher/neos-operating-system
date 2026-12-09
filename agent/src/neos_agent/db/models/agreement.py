@@ -68,6 +68,9 @@ class Agreement(TimestampMixin, Base):
     # {"min_advice_rounds": int, "consent_required": bool,
     #  "consent_quorum": int|None, "test_cases": [str]}
     act_policy: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    plain_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    canon_pack_slug: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    removal_log: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
     ecosystem: Mapped[Ecosystem] = relationship(back_populates="agreements")
     parent_agreement: Mapped[Optional[Agreement]] = relationship(remote_side="Agreement.id")

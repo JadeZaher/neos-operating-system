@@ -90,6 +90,24 @@ def record_transition(session, member: Member, to_status: str, *, trigger: str, 
     member.current_status = to_status
     member.onboarding_status = _ONBOARDING_STATUS.get(to_status, member.onboarding_status)
     session.add(row)
+    from neos_agent.services.engagement_events import DomainOccurrence, emit_domain_occurrence_sync
+    emit_domain_occurrence_sync(
+        session,
+        DomainOccurrence(
+            kind="member_lifecycle",
+            action="status_transition",
+            source=row,
+            ecosystem_id=member.ecosystem_id,
+            actor_user_id=actor.user_id if actor is not None else member.user_id,
+            member_id=member.id,
+            occurrence_id=row.id,
+            metadata={
+                "from_status": from_status,
+                "to_status": to_status,
+                "trigger": trigger,
+            },
+        ),
+    )
     return row
 
 
@@ -131,6 +149,19 @@ async def clear_standing(session, member: Member, *, actor: Member | None, reaso
                 agreement_consent_id=consent.id, event_kind=f"state:{consent.revision}", delta=-credit, recorded_at=now,
             ))
             member.agreement_alignment_score = max(0, (member.agreement_alignment_score or 0) - credit)
+    from neos_agent.services.engagement_events import DomainOccurrence, emit_domain_occurrence
+    await emit_domain_occurrence(
+        session,
+        DomainOccurrence(
+            kind="member_lifecycle",
+            action="standing_cleared",
+            source=member,
+            ecosystem_id=member.ecosystem_id,
+            actor_user_id=actor.user_id if actor is not None else member.user_id,
+            member_id=member.id,
+            metadata={"reason": reason},
+        ),
+    )
 
 
 async def end_membership(session, member: Member, *, actor: Member | None, notes: str) -> None:
@@ -197,6 +228,8 @@ async def place_member(session, *, user_id: uuid.UUID, ecosystem: Ecosystem, dis
             raise ApiError(409, f"You have already joined {name}: consent to its agreements to finish.",
                            {"code": CONSENT_REQUIRED, "required_agreements": [agreement_brief(a) for a in missing]})
         record_transition(session, row, "active", trigger=GATE_CLEARED, notes="Nothing was left to consent to")
+        from neos_agent.services.engagement_events import drain_domain_occurrences
+        await drain_domain_occurrences(session)
         from neos_agent.services.join_gates import record_quiz_bypass
         await record_quiz_bypass(session, row, gates)
         return Placement(row, GATE_CLEARED, [], False, gates)
@@ -211,6 +244,8 @@ async def place_member(session, *, user_id: uuid.UUID, ecosystem: Ecosystem, dis
         gates = await join_gate_summary(session, ecosystem_id=ecosystem.id, member=row)
         record_transition(session, row, "active" if gates["eligible"] else "pending_consent", trigger=RE_ENTRY,
                           notes="Returned after leaving")
+        from neos_agent.services.engagement_events import drain_domain_occurrences
+        await drain_domain_occurrences(session)
         if gates["eligible"]:
             from neos_agent.services.join_gates import record_quiz_bypass
             await record_quiz_bypass(session, row, gates)
@@ -235,6 +270,8 @@ async def _create_row(session, *, user_id, ecosystem: Ecosystem, display_name: s
     from neos_agent.services.join_gates import join_gate_summary
     gates = await join_gate_summary(session, ecosystem_id=ecosystem.id, member=member)
     record_transition(session, member, "active" if gates["eligible"] else "pending_consent", trigger=trigger)
+    from neos_agent.services.engagement_events import drain_domain_occurrences
+    await drain_domain_occurrences(session)
     if gates["eligible"]:
         from neos_agent.services.join_gates import record_quiz_bypass
         await record_quiz_bypass(session, member, gates)
@@ -304,8 +341,11 @@ async def move_member(session, target: Member, to_status: str, *, caller: Member
         from neos_agent.services.join_gates import join_gate_summary, record_quiz_bypass
         gates = await join_gate_summary(session, ecosystem_id=target.ecosystem_id, member=target)
         await record_quiz_bypass(session, target, gates, actor_user_id=caller.user_id if caller else None)
-    return record_transition(session, target, to_status, trigger=STEWARD_MOVE, actor=caller,
-                             notes=(notes or "").strip() or None)
+    transition_row = record_transition(session, target, to_status, trigger=STEWARD_MOVE, actor=caller,
+                                       notes=(notes or "").strip() or None)
+    from neos_agent.services.engagement_events import drain_domain_occurrences
+    await drain_domain_occurrences(session)
+    return transition_row
 
 
 async def caller_member_moves(session, target: Member, *, caller: Member | None, ecosystem_name: str) -> list[dict]:

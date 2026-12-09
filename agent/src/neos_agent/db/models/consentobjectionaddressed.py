@@ -40,5 +40,6 @@ class ConsentObjectionAddressed(TimestampMixin, Base):
     objector: Mapped[str] = mapped_column(String(255), nullable=False)
     objection: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     resolution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    accommodation_status: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
     integration_round: Mapped[ConsentIntegrationRound] = relationship(back_populates="objections_addressed")

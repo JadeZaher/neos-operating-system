@@ -66,6 +66,25 @@ class Settings(BaseSettings):
     OAUTH_REDIRECT_BASE: str = ""  # Base URL for OAuth callback (backend URL)
     FRONTEND_URL: str = ""  # Frontend URL for post-OAuth redirect (if different from OAUTH_REDIRECT_BASE)
 
+    # Optional AZOA OIDC & Agreement Enforcement settings (empty/False = disabled)
+    AZOA_OIDC_ISSUER: str = ""
+    AZOA_OIDC_CLIENT_ID: str = ""
+    AZOA_OIDC_CLIENT_SECRET: str = ""
+    AZOA_OIDC_SCOPES: str = ""
+    AZOA_OIDC_AUDIENCE: str = ""
+    AZOA_OIDC_JWKS_URL: str = ""
+    AZOA_OIDC_AUTHORIZE_URL: str = ""
+    AZOA_OIDC_TOKEN_URL: str = ""
+    AZOA_OIDC_USERINFO_URL: str = ""
+    AZOA_ENFORCEMENT_ENABLED: bool = False
+    AZOA_STEPUP_REQUIRED_ALGORITHMS: str = "ES256"
+
+    # Optional Universal Profile (Tribe Match) ticket sign-in (empty = disabled)
+    UP_API: str = ""
+    UP_SITE: str = ""
+    UP_CONNECTION_CODE: str = ""
+    UP_PORTAL_URL: str = ""
+
     # Ecosystem a self-registered account joins when the request names none.
     # Matches an ecosystem id or the slug of its name (e.g. "omnione"); empty = oldest ecosystem
     # (created_at, then founded_date). Set it in every deployment; see api/AGENTS.md "Sign-up placement".

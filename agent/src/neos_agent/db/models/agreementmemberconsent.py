@@ -33,3 +33,6 @@ class AgreementMemberConsent(TimestampMixin, Base):
     attested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     withdrawn_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     withdrawal_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    consent_stance: Mapped[str] = mapped_column(String(32), nullable=False, default="yes")
+    talk_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    talk_resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

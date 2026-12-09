@@ -1,0 +1,963 @@
+"""Governance Calendar, External iCal Feed, Event Alerts, Join Events, and Automation Rules API."""
+from __future__ import annotations
+
+import datetime as _dt
+import uuid
+
+from sanic import Blueprint, Request, json, text
+from sqlalchemy import select
+
+from neos_agent.api.errors import ApiError
+from neos_agent.api.guards import caller_in
+from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.policy import can_administer_ecosystem, is_active_member_in
+from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
+from neos_agent.db.models import (
+    Agreement,
+    AutomationRule,
+    CalendarFeedToken,
+    Ecosystem,
+    EventAlert,
+    EventRsvp,
+    GovernanceEvent,
+    GovernanceHealthAudit,
+    Member,
+    Proposal,
+    QuizAssignment,
+)
+from neos_agent.services import dates as _dates
+from neos_agent.services.automations import (
+    ALERT_CHANNELS,
+    ALERT_SOURCE_KINDS,
+    AUTOMATION_ACTIONS,
+    AUTOMATION_SCOPES,
+    AUTOMATION_TRIGGERS,
+    preview_automation_rule,
+    serialize_alert,
+    serialize_rule,
+)
+from neos_agent.services.calendar import (
+    EVENT_STATUSES,
+    EVENT_TYPES,
+    EVENT_VISIBILITIES,
+    JOIN_STAGES,
+    RSVP_STATUSES,
+    generate_feed_token,
+    list_calendar_items,
+    list_ecosystem_join_events,
+    render_ical_feed,
+    resolve_feed_token,
+    serialize_event,
+)
+
+calendar_api_bp = Blueprint("calendar_api", url_prefix="/api/v1/calendar")
+automations_api_bp = Blueprint("automations_api", url_prefix="/api/v1/automations")
+
+
+def _parse_iso_dt(value: str | None, field: str) -> _dt.datetime:
+    if not value or not isinstance(value, str):
+        raise ApiError(400, f"'{field}' is required (ISO-8601 datetime)")
+    try:
+        parsed = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError(400, f"Invalid '{field}' datetime format") from None
+    return _dates.naive_utc(parsed)
+
+
+def _public_base_url(request: Request) -> str:
+    settings = getattr(request.app.ctx, "settings", None)
+    return str(
+        getattr(settings, "ENGAGEMENT_PUBLIC_URL", None)
+        or getattr(settings, "FRONTEND_URL", None)
+        or ""
+    ).rstrip("/")
+
+
+def _api_base_url(request: Request) -> str:
+    settings = getattr(request.app.ctx, "settings", None)
+    configured = getattr(settings, "ENGAGEMENT_API_PUBLIC_URL", None)
+    if configured:
+        return str(configured).rstrip("/")
+    return f"{request.scheme}://{request.host}"
+
+
+# ---------------------------------------------------------------------------
+# Unified Calendar Items & Events
+# ---------------------------------------------------------------------------
+
+@calendar_api_bp.get("/items")
+async def get_calendar_items(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    now = _dates.utc_now()
+    start_raw = request.args.get("start")
+    end_raw = request.args.get("end")
+    start = _parse_iso_dt(start_raw, "start") if start_raw else (now - _dt.timedelta(days=14))
+    end = _parse_iso_dt(end_raw, "end") if end_raw else (now + _dt.timedelta(days=90))
+    if end < start:
+        raise ApiError(400, "'end' must be on or after 'start'")
+
+    eco_param = request.args.get("ecosystem_id")
+    eco_ids = None
+    if eco_param:
+        try:
+            eco_ids = [uuid.UUID(eco_param)]
+        except ValueError:
+            raise ApiError(400, "Invalid ecosystem_id") from None
+
+    include_events = request.args.get("include_events", "true").lower() != "false"
+    include_commitments = request.args.get("include_commitments", "true").lower() != "false"
+
+    async with request.app.ctx.db() as db:
+        items = await list_calendar_items(
+            db,
+            user_id=user.id,
+            start=start,
+            end=end,
+            ecosystem_ids=eco_ids,
+            include_events=include_events,
+            include_commitments=include_commitments,
+        )
+    return json({"items": items, "start": start.isoformat() + "Z", "end": end.isoformat() + "Z"})
+
+
+@calendar_api_bp.post("/events")
+async def create_governance_event(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    title = str(body.get("title") or "").strip()
+    if not title or len(title) > 255:
+        raise ApiError(400, "'title' is required (1-255 characters)")
+
+    try:
+        ecosystem_id = uuid.UUID(str(body.get("ecosystem_id") or ""))
+    except ValueError:
+        raise ApiError(400, "Valid 'ecosystem_id' is required") from None
+
+    start_at = _parse_iso_dt(body.get("start_at"), "start_at")
+    end_raw = body.get("end_at")
+    end_at = _parse_iso_dt(end_raw, "end_at") if end_raw else (start_at + _dt.timedelta(hours=1))
+    if end_at <= start_at:
+        raise ApiError(400, "'end_at' must be after 'start_at'")
+
+    event_type = str(body.get("event_type") or "community_call").strip().lower()
+    if event_type not in EVENT_TYPES:
+        raise ApiError(400, f"Unsupported event_type: {event_type}")
+
+    visibility = str(body.get("visibility") or "ecosystem").strip().lower()
+    if visibility not in EVENT_VISIBILITIES:
+        raise ApiError(400, f"Unsupported visibility: {visibility}")
+
+    is_join_event = bool(body.get("is_join_event", False))
+    join_stage = str(body.get("join_stage") or "optional").strip().lower()
+    if join_stage not in JOIN_STAGES:
+        raise ApiError(400, f"Unsupported join_stage: {join_stage}")
+
+    domain_id = None
+    if body.get("domain_id"):
+        try:
+            domain_id = uuid.UUID(str(body["domain_id"]))
+        except ValueError:
+            raise ApiError(400, "Invalid domain_id") from None
+
+    linked_record_id = None
+    if body.get("linked_record_id"):
+        try:
+            linked_record_id = uuid.UUID(str(body["linked_record_id"]))
+        except ValueError:
+            raise ApiError(400, "Invalid linked_record_id") from None
+
+    async with request.app.ctx.db() as db:
+        caller = await caller_in(db, request, ecosystem_id)
+        if not is_active_member_in(caller, ecosystem_id):
+            raise ApiError(403, "Only active members of this ecosystem can schedule governance events")
+        if is_join_event and not can_administer_ecosystem(caller, ecosystem_id):
+            raise ApiError(403, "Only ecosystem stewards can configure ecosystem join events")
+
+        eco = await db.get(Ecosystem, ecosystem_id)
+        if eco is None:
+            raise ApiError(404, "Ecosystem not found")
+
+        ev = GovernanceEvent(
+            id=uuid.uuid4(),
+            ecosystem_id=ecosystem_id,
+            domain_id=domain_id,
+            title=title,
+            description=(str(body.get("description")).strip() if body.get("description") else None),
+            event_type=event_type,
+            start_at=start_at,
+            end_at=end_at,
+            timezone=str(body.get("timezone") or "UTC")[:80],
+            location=(str(body.get("location")).strip()[:255] if body.get("location") else None),
+            meeting_url=(str(body.get("meeting_url")).strip()[:500] if body.get("meeting_url") else None),
+            visibility="public" if is_join_event else visibility,
+            is_join_event=is_join_event,
+            join_stage=join_stage,
+            linked_record_kind=(str(body.get("linked_record_kind")).strip()[:30] if body.get("linked_record_kind") else None),
+            linked_record_id=linked_record_id,
+            created_by_member_id=caller.id,
+            status="scheduled",
+        )
+        db.add(ev)
+        await db.commit()
+        return json(serialize_event(ev, ecosystem_name=eco.name), status=201)
+
+
+@calendar_api_bp.put("/events/<event_id:uuid>")
+async def update_governance_event(request: Request, event_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    async with request.app.ctx.db() as db:
+        ev = await db.get(GovernanceEvent, event_id)
+        if ev is None:
+            raise ApiError(404, "Event not found")
+        caller = await caller_in(db, request, ev.ecosystem_id)
+        is_steward = can_administer_ecosystem(caller, ev.ecosystem_id)
+        if not is_steward and (caller is None or ev.created_by_member_id != caller.id):
+            raise ApiError(403, "Only the event creator or an ecosystem steward can edit this event")
+
+        if "title" in body:
+            title = str(body["title"] or "").strip()
+            if not title:
+                raise ApiError(400, "'title' cannot be empty")
+            ev.title = title[:255]
+        if "description" in body:
+            ev.description = str(body["description"]).strip() if body["description"] else None
+        if "event_type" in body:
+            et = str(body["event_type"]).strip().lower()
+            if et not in EVENT_TYPES:
+                raise ApiError(400, f"Unsupported event_type: {et}")
+            ev.event_type = et
+        if "start_at" in body:
+            ev.start_at = _parse_iso_dt(body["start_at"], "start_at")
+        if "end_at" in body:
+            ev.end_at = _parse_iso_dt(body["end_at"], "end_at")
+        if ev.end_at <= ev.start_at:
+            raise ApiError(400, "'end_at' must be after 'start_at'")
+        if "location" in body:
+            ev.location = str(body["location"]).strip()[:255] if body["location"] else None
+        if "meeting_url" in body:
+            ev.meeting_url = str(body["meeting_url"]).strip()[:500] if body["meeting_url"] else None
+        if "is_join_event" in body:
+            if bool(body["is_join_event"]) and not is_steward:
+                raise ApiError(403, "Only ecosystem stewards can configure ecosystem join events")
+            ev.is_join_event = bool(body["is_join_event"])
+        if "join_stage" in body:
+            js = str(body["join_stage"]).strip().lower()
+            if js not in JOIN_STAGES:
+                raise ApiError(400, f"Unsupported join_stage: {js}")
+            ev.join_stage = js
+        if "status" in body:
+            st = str(body["status"]).strip().lower()
+            if st not in EVENT_STATUSES:
+                raise ApiError(400, f"Unsupported status: {st}")
+            ev.status = st
+
+        eco = await db.get(Ecosystem, ev.ecosystem_id)
+        await db.commit()
+        return json(serialize_event(ev, ecosystem_name=eco.name if eco else None))
+
+
+@calendar_api_bp.delete("/events/<event_id:uuid>")
+async def delete_governance_event(request: Request, event_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        ev = await db.get(GovernanceEvent, event_id)
+        if ev is None:
+            raise ApiError(404, "Event not found")
+        caller = await caller_in(db, request, ev.ecosystem_id)
+        if not can_administer_ecosystem(caller, ev.ecosystem_id) and (caller is None or ev.created_by_member_id != caller.id):
+            raise ApiError(403, "Only the event creator or an ecosystem steward can cancel this event")
+        ev.status = "cancelled"
+        await db.commit()
+    return json({"deleted": True, "id": str(event_id)})
+
+
+@calendar_api_bp.post("/events/<event_id:uuid>/rsvp")
+async def rsvp_governance_event(request: Request, event_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    status_val = str(body.get("status") or "going").strip().lower()
+    if status_val not in RSVP_STATUSES:
+        raise ApiError(400, f"Unsupported RSVP status: {status_val}")
+
+    raw_reminders = body.get("reminder_minutes")
+    reminders: list[int] = []
+    if raw_reminders is not None:
+        if not isinstance(raw_reminders, list):
+            raise ApiError(400, "'reminder_minutes' must be a list of non-negative integers")
+        for m in raw_reminders:
+            try:
+                val = int(m)
+            except (TypeError, ValueError):
+                raise ApiError(400, "Invalid reminder_minutes value") from None
+            if val < 0 or val > 43200:
+                raise ApiError(400, "reminder_minutes must be between 0 and 43200")
+            reminders.append(val)
+        reminders = sorted(set(reminders))
+
+    async with request.app.ctx.db() as db:
+        ev = await db.get(GovernanceEvent, event_id)
+        if ev is None or ev.status == "cancelled":
+            raise ApiError(404, "Event not found")
+        member = await db.scalar(
+            select(Member).where(
+                Member.user_id == user.id,
+                Member.ecosystem_id == ev.ecosystem_id,
+                Member.current_status.in_(("active", "pending_consent")),
+            )
+        )
+        if member is None and ev.visibility != "public":
+            raise ApiError(403, "You do not have access to RSVP to this event")
+
+        rsvp = await db.scalar(
+            select(EventRsvp).where(EventRsvp.event_id == event_id, EventRsvp.user_id == user.id)
+        )
+        if rsvp is None:
+            rsvp = EventRsvp(
+                id=uuid.uuid4(),
+                event_id=event_id,
+                user_id=user.id,
+                member_id=member.id if member else None,
+                status=status_val,
+                reminder_minutes=reminders,
+            )
+            db.add(rsvp)
+        else:
+            rsvp.status = status_val
+            if raw_reminders is not None:
+                rsvp.reminder_minutes = reminders
+
+        # Sync EventAlert rows for requested reminders when going/maybe
+        if raw_reminders is not None and status_val in {"going", "maybe"}:
+            for mins in reminders:
+                fire_at = ev.start_at - _dt.timedelta(minutes=mins)
+                existing_alert = await db.scalar(
+                    select(EventAlert).where(
+                        EventAlert.user_id == user.id,
+                        EventAlert.source_kind == "event",
+                        EventAlert.source_id == ev.id,
+                        EventAlert.remind_before_minutes == mins,
+                    )
+                )
+                if existing_alert is None:
+                    db.add(
+                        EventAlert(
+                            id=uuid.uuid4(),
+                            user_id=user.id,
+                            ecosystem_id=ev.ecosystem_id,
+                            source_kind="event",
+                            source_id=ev.id,
+                            title=ev.title,
+                            remind_before_minutes=mins,
+                            channels=["in_app"],
+                            fire_at=fire_at,
+                            status="pending",
+                        )
+                    )
+        await db.commit()
+        return json({
+            "event_id": str(event_id),
+            "status": rsvp.status,
+            "reminder_minutes": rsvp.reminder_minutes,
+        })
+
+
+@calendar_api_bp.get("/events/<event_id:uuid>/ics")
+async def download_single_event_ics(request: Request, event_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        ev = await db.get(GovernanceEvent, event_id)
+        if ev is None:
+            raise ApiError(404, "Event not found")
+        member = await db.scalar(
+            select(Member).where(
+                Member.user_id == user.id,
+                Member.ecosystem_id == ev.ecosystem_id,
+                Member.current_status.in_(("active", "pending_consent")),
+            )
+        )
+        if member is None and ev.visibility != "public":
+            raise ApiError(403, "Access denied")
+        eco = await db.get(Ecosystem, ev.ecosystem_id)
+        rsvp = await db.scalar(
+            select(EventRsvp).where(EventRsvp.event_id == event_id, EventRsvp.user_id == user.id)
+        )
+        payload = serialize_event(ev, ecosystem_name=eco.name if eco else None, rsvp=rsvp)
+        ics = render_ical_feed([payload], calendar_name=ev.title, public_base_url=_public_base_url(request))
+    return text(
+        ics,
+        content_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="neos-event-{event_id}.ics"'},
+    )
+
+
+@calendar_api_bp.get("/ecosystems/<ecosystem_id:uuid>/join-events")
+async def get_ecosystem_join_events(request: Request, ecosystem_id: uuid.UUID):
+    include_past = request.args.get("include_past", "false").lower() == "true"
+    async with request.app.ctx.db() as db:
+        eco = await db.get(Ecosystem, ecosystem_id)
+        if eco is None:
+            raise ApiError(404, "Ecosystem not found")
+        if eco.visibility != "public":
+            user = getattr(request.ctx, "user", None)
+            if user is None:
+                raise ApiError(404, "Ecosystem not found")
+            member = await db.scalar(
+                select(Member).where(
+                    Member.user_id == user.id,
+                    Member.ecosystem_id == ecosystem_id,
+                    Member.current_status.in_(("active", "pending_consent")),
+                )
+            )
+            if member is None:
+                raise ApiError(404, "Ecosystem not found")
+        events = await list_ecosystem_join_events(db, ecosystem_id=ecosystem_id, include_past=include_past)
+    return json({"ecosystem_id": str(ecosystem_id), "events": events})
+
+
+# ---------------------------------------------------------------------------
+# External Calendar Feed Tokens (iCalendar .ics subscription)
+# ---------------------------------------------------------------------------
+
+@calendar_api_bp.get("/feed-tokens")
+async def list_feed_tokens(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        rows = (
+            await db.execute(
+                select(CalendarFeedToken)
+                .where(CalendarFeedToken.user_id == user.id, CalendarFeedToken.revoked_at.is_(None))
+                .order_by(CalendarFeedToken.created_at.desc())
+            )
+        ).scalars().all()
+    return json({
+        "tokens": [
+            {
+                "id": str(t.id),
+                "label": t.label,
+                "include_commitments": bool(t.include_commitments),
+                "include_events": bool(t.include_events),
+                "ecosystem_ids": t.ecosystem_ids,
+                "last_used_at": (_dates.naive_utc(t.last_used_at).isoformat() + "Z") if t.last_used_at else None,
+                "created_at": (_dates.naive_utc(t.created_at).isoformat() + "Z") if t.created_at else None,
+            }
+            for t in rows
+        ]
+    })
+
+
+@calendar_api_bp.post("/feed-tokens")
+async def create_feed_token(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    label = str(body.get("label") or "Personal calendar feed").strip()[:120]
+    include_commitments = bool(body.get("include_commitments", True))
+    include_events = bool(body.get("include_events", True))
+    eco_ids_raw = body.get("ecosystem_ids")
+    eco_ids = None
+    if eco_ids_raw is not None:
+        if not isinstance(eco_ids_raw, list):
+            raise ApiError(400, "'ecosystem_ids' must be a list of UUIDs")
+        eco_ids = [str(uuid.UUID(str(eid))) for eid in eco_ids_raw]
+
+    raw_token, token_hash = generate_feed_token()
+    async with request.app.ctx.db() as db:
+        if eco_ids is not None:
+            member_ecos = set(
+                (
+                    await db.scalars(
+                        select(Member.ecosystem_id).where(
+                            Member.user_id == user.id,
+                            Member.current_status.in_(("active", "pending_consent")),
+                        )
+                    )
+                ).all()
+            )
+            for eid in eco_ids:
+                if uuid.UUID(eid) not in member_ecos:
+                    raise ApiError(403, "You can only scope calendar feeds to ecosystems you belong to")
+        row = CalendarFeedToken(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            token_hash=token_hash,
+            label=label,
+            include_commitments=include_commitments,
+            include_events=include_events,
+            ecosystem_ids=eco_ids,
+        )
+        db.add(row)
+        await db.commit()
+
+    feed_path = f"/api/v1/calendar/feed/{raw_token}.ics"
+    api_base = _api_base_url(request)
+    feed_url = f"{api_base}{feed_path}"
+    return json(
+        {
+            "id": str(row.id),
+            "label": row.label,
+            "include_commitments": row.include_commitments,
+            "include_events": row.include_events,
+            "ecosystem_ids": row.ecosystem_ids,
+            "token": raw_token,
+            "feed_path": feed_path,
+            "feed_url": feed_url,
+        },
+        status=201,
+    )
+
+
+@calendar_api_bp.delete("/feed-tokens/<token_id:uuid>")
+async def revoke_feed_token(request: Request, token_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        row = await db.scalar(
+            select(CalendarFeedToken).where(
+                CalendarFeedToken.id == token_id,
+                CalendarFeedToken.user_id == user.id,
+            )
+        )
+        if row is None:
+            raise ApiError(404, "Feed token not found")
+        row.revoked_at = _dates.utc_now()
+        await db.commit()
+    return json({"revoked": True, "id": str(token_id)})
+
+
+@calendar_api_bp.get("/feed/<token_ics:str>")
+async def get_ical_feed(request: Request, token_ics: str):
+    if not token_ics.endswith(".ics"):
+        raise ApiError(404, "Calendar feed not found")
+    token = token_ics[:-4]
+    async with request.app.ctx.db() as db:
+        feed_token = await resolve_feed_token(db, token)
+        if feed_token is None:
+            raise ApiError(404, "Calendar feed not found")
+        now = _dates.utc_now()
+        eco_ids = [uuid.UUID(eid) for eid in feed_token.ecosystem_ids] if feed_token.ecosystem_ids else None
+        items = await list_calendar_items(
+            db,
+            user_id=feed_token.user_id,
+            start=now - _dt.timedelta(days=30),
+            end=now + _dt.timedelta(days=180),
+            ecosystem_ids=eco_ids,
+            include_events=bool(feed_token.include_events),
+            include_commitments=bool(feed_token.include_commitments),
+        )
+        await db.commit()
+        ics = render_ical_feed(
+            items,
+            calendar_name=feed_token.label or "NEOS Governance Calendar",
+            public_base_url=_public_base_url(request),
+            now=now,
+        )
+    return text(
+        ics,
+        content_type="text/calendar; charset=utf-8",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Event & Commitment Alerts
+# ---------------------------------------------------------------------------
+
+@calendar_api_bp.get("/alerts")
+async def list_event_alerts(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        rows = (
+            await db.execute(
+                select(EventAlert)
+                .where(EventAlert.user_id == user.id, EventAlert.status != "cancelled")
+                .order_by(EventAlert.fire_at.asc())
+            )
+        ).scalars().all()
+    return json({"alerts": [serialize_alert(r) for r in rows]})
+
+
+@calendar_api_bp.post("/alerts")
+async def create_event_alert(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    source_kind = str(body.get("source_kind") or "").strip().lower()
+    if source_kind not in ALERT_SOURCE_KINDS:
+        raise ApiError(400, f"Unsupported source_kind: {source_kind}")
+    try:
+        source_id = uuid.UUID(str(body.get("source_id") or ""))
+    except ValueError:
+        raise ApiError(400, "Valid 'source_id' is required") from None
+
+    try:
+        remind_before = int(body.get("remind_before_minutes", 60))
+    except (TypeError, ValueError):
+        raise ApiError(400, "'remind_before_minutes' must be an integer") from None
+    if remind_before < 0 or remind_before > 43200:
+        raise ApiError(400, "'remind_before_minutes' must be between 0 and 43200")
+
+    raw_channels = body.get("channels") or ["in_app"]
+    if not isinstance(raw_channels, list) or not raw_channels:
+        raise ApiError(400, "'channels' must be a non-empty list")
+    channels = list(dict.fromkeys(str(c).strip().lower() for c in raw_channels))
+    invalid_ch = set(channels) - ALERT_CHANNELS
+    if invalid_ch:
+        raise ApiError(400, f"Unsupported alert channels: {', '.join(sorted(invalid_ch))}")
+
+    title = str(body.get("title") or "").strip()
+    ecosystem_id = None
+    if body.get("ecosystem_id"):
+        try:
+            ecosystem_id = uuid.UUID(str(body["ecosystem_id"]))
+        except ValueError:
+            raise ApiError(400, "Invalid ecosystem_id") from None
+
+    async with request.app.ctx.db() as db:
+        member_rows = list(
+            (
+                await db.scalars(
+                    select(Member).where(
+                        Member.user_id == user.id,
+                        Member.current_status.in_(("active", "pending_consent")),
+                    )
+                )
+            ).all()
+        )
+        active_ecos = {m.ecosystem_id for m in member_rows if m.current_status == "active"}
+        participating_ecos = {m.ecosystem_id for m in member_rows}
+        active_member_ids = {m.id for m in member_rows if m.current_status == "active"}
+
+        if ecosystem_id is not None and ecosystem_id not in participating_ecos:
+            # Allow public join event alerts only when source_kind == 'event' and both event & ecosystem are public.
+            if source_kind != "event":
+                raise ApiError(403, "You are not a member of the specified ecosystem")
+
+        fire_at: _dt.datetime | None = None
+        if source_kind == "event":
+            ev = await db.get(GovernanceEvent, source_id)
+            if ev is None or ev.status == "cancelled":
+                raise ApiError(404, "Event not found")
+            if ecosystem_id is not None and ecosystem_id != ev.ecosystem_id:
+                raise ApiError(403, "Specified ecosystem_id does not match the event ecosystem")
+            if ev.ecosystem_id not in participating_ecos:
+                eco = await db.get(Ecosystem, ev.ecosystem_id)
+                if not (ev.visibility == "public" and eco is not None and eco.visibility == "public"):
+                    raise ApiError(403, "You do not have access to set alerts on this event")
+            title = title or ev.title
+            ecosystem_id = ev.ecosystem_id
+            fire_at = ev.start_at - _dt.timedelta(minutes=remind_before)
+        else:
+            if ecosystem_id is not None and ecosystem_id not in active_ecos:
+                raise ApiError(403, "You are not an active member of the specified ecosystem")
+            scoped_ecos = [ecosystem_id] if ecosystem_id is not None else list(active_ecos)
+            source_models = {
+                "proposal": Proposal,
+                "agreement": Agreement,
+                "audit": GovernanceHealthAudit,
+                "quiz_assignment": QuizAssignment,
+            }
+            source_model = source_models[source_kind]
+            if source_kind == "quiz_assignment":
+                source_row = await db.scalar(
+                    select(QuizAssignment).where(
+                        QuizAssignment.id == source_id,
+                        QuizAssignment.member_id.in_(list(active_member_ids)) if active_member_ids else False,
+                    )
+                )
+            else:
+                include_shared = source_kind in {"proposal", "agreement"}
+                stmt = restrict_to_ecosystems(
+                    select(source_model).where(source_model.id == source_id),
+                    source_model,
+                    scoped_ecos,
+                    include_shared=include_shared,
+                )
+                source_row = (await db.execute(stmt)).scalar_one_or_none()
+            if source_row is None:
+                raise ApiError(404, f"{source_kind.replace('_', ' ').capitalize()} not found")
+            ecosystem_id = ecosystem_id or getattr(source_row, "ecosystem_id", None)
+            if not body.get("target_at"):
+                raise ApiError(400, "'target_at' (ISO datetime or YYYY-MM-DD) is required for commitment alerts")
+            raw_target = str(body["target_at"])
+            if len(raw_target) == 10:
+                target_dt = _dt.datetime.fromisoformat(f"{raw_target}T09:00:00")
+            else:
+                target_dt = _parse_iso_dt(raw_target, "target_at")
+            fire_at = target_dt - _dt.timedelta(minutes=remind_before)
+            if not title:
+                title = getattr(source_row, "title", None) or f"Governance {source_kind} reminder"
+
+        existing = await db.scalar(
+            select(EventAlert).where(
+                EventAlert.user_id == user.id,
+                EventAlert.source_kind == source_kind,
+                EventAlert.source_id == source_id,
+                EventAlert.remind_before_minutes == remind_before,
+            )
+        )
+        if existing is not None:
+            existing.channels = channels
+            existing.fire_at = fire_at
+            existing.title = title[:255]
+            existing.status = "pending"
+            existing.fired_at = None
+            alert = existing
+        else:
+            alert = EventAlert(
+                id=uuid.uuid4(),
+                user_id=user.id,
+                ecosystem_id=ecosystem_id,
+                source_kind=source_kind,
+                source_id=source_id,
+                title=title[:255],
+                remind_before_minutes=remind_before,
+                channels=channels,
+                fire_at=fire_at,
+                status="pending",
+            )
+            db.add(alert)
+        await db.commit()
+        return json(serialize_alert(alert), status=201)
+
+
+@calendar_api_bp.delete("/alerts/<alert_id:uuid>")
+async def delete_event_alert(request: Request, alert_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        alert = await db.scalar(
+            select(EventAlert).where(EventAlert.id == alert_id, EventAlert.user_id == user.id)
+        )
+        if alert is None:
+            raise ApiError(404, "Alert not found")
+        alert.status = "cancelled"
+        await db.commit()
+    return json({"deleted": True, "id": str(alert_id)})
+
+
+# ---------------------------------------------------------------------------
+# Automation Rules
+# ---------------------------------------------------------------------------
+
+@automations_api_bp.get("/")
+async def list_automation_rules(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        rows = (
+            await db.execute(
+                select(AutomationRule)
+                .where(AutomationRule.owner_user_id == user.id)
+                .order_by(AutomationRule.created_at.desc())
+            )
+        ).scalars().all()
+    return json({"rules": [serialize_rule(r) for r in rows]})
+
+
+@automations_api_bp.post("/")
+async def create_automation_rule(request: Request):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    name = str(body.get("name") or "").strip()
+    if not name or len(name) > 160:
+        raise ApiError(400, "'name' is required (1-160 characters)")
+
+    scope = str(body.get("scope") or "personal").strip().lower()
+    if scope not in AUTOMATION_SCOPES:
+        raise ApiError(400, f"Unsupported scope: {scope}")
+
+    trigger_type = str(body.get("trigger_type") or "").strip().lower()
+    if trigger_type not in AUTOMATION_TRIGGERS:
+        raise ApiError(400, f"Unsupported trigger_type: {trigger_type}")
+
+    action_type = str(body.get("action_type") or "").strip().lower()
+    if action_type not in AUTOMATION_ACTIONS:
+        raise ApiError(400, f"Unsupported action_type: {action_type}")
+
+    ecosystem_id = None
+    if body.get("ecosystem_id"):
+        try:
+            ecosystem_id = uuid.UUID(str(body["ecosystem_id"]))
+        except ValueError:
+            raise ApiError(400, "Invalid ecosystem_id") from None
+
+    async with request.app.ctx.db() as db:
+        if scope == "ecosystem":
+            if ecosystem_id is None:
+                raise ApiError(400, "'ecosystem_id' is required for ecosystem-scoped automation rules")
+            caller = await caller_in(db, request, ecosystem_id)
+            if not can_administer_ecosystem(caller, ecosystem_id):
+                raise ApiError(403, "Only ecosystem stewards can create ecosystem-scoped automation rules")
+        elif ecosystem_id is not None:
+            caller = await caller_in(db, request, ecosystem_id)
+            if not is_active_member_in(caller, ecosystem_id):
+                raise ApiError(403, "You can only scope personal automation rules to ecosystems where you are an active member")
+
+        rule = AutomationRule(
+            id=uuid.uuid4(),
+            owner_user_id=user.id,
+            ecosystem_id=ecosystem_id,
+            scope=scope,
+            name=name,
+            description=(str(body.get("description")).strip() if body.get("description") else None),
+            trigger_type=trigger_type,
+            trigger_config=dict(body.get("trigger_config") or {}),
+            action_type=action_type,
+            action_config=dict(body.get("action_config") or {"channels": ["in_app"]}),
+            enabled=bool(body.get("enabled", True)),
+        )
+        db.add(rule)
+        await db.commit()
+        return json(serialize_rule(rule), status=201)
+
+
+@automations_api_bp.put("/<rule_id:uuid>")
+async def update_automation_rule(request: Request, rule_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    body = request.json or {}
+    async with request.app.ctx.db() as db:
+        rule = await db.scalar(
+            select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.owner_user_id == user.id)
+        )
+        if rule is None:
+            raise ApiError(404, "Automation rule not found")
+
+        if "scope" in body:
+            sc = str(body["scope"]).strip().lower()
+            if sc not in AUTOMATION_SCOPES:
+                raise ApiError(400, f"Unsupported scope: {sc}")
+            rule.scope = sc
+        if "ecosystem_id" in body:
+            raw_eid = body["ecosystem_id"]
+            if raw_eid in (None, ""):
+                rule.ecosystem_id = None
+            else:
+                try:
+                    rule.ecosystem_id = uuid.UUID(str(raw_eid))
+                except ValueError:
+                    raise ApiError(400, "Invalid ecosystem_id") from None
+        if rule.scope == "ecosystem":
+            if rule.ecosystem_id is None:
+                raise ApiError(400, "'ecosystem_id' is required for ecosystem-scoped automation rules")
+            caller = await caller_in(db, request, rule.ecosystem_id)
+            if not can_administer_ecosystem(caller, rule.ecosystem_id):
+                raise ApiError(403, "Only ecosystem stewards can manage ecosystem-scoped automation rules")
+        elif rule.ecosystem_id is not None:
+            caller = await caller_in(db, request, rule.ecosystem_id)
+            if not is_active_member_in(caller, rule.ecosystem_id):
+                raise ApiError(403, "You can only scope personal automation rules to ecosystems where you are an active member")
+
+        if "name" in body:
+            name = str(body["name"] or "").strip()
+            if not name:
+                raise ApiError(400, "'name' cannot be empty")
+            rule.name = name[:160]
+        if "description" in body:
+            rule.description = str(body["description"]).strip() if body["description"] else None
+        if "trigger_type" in body:
+            tt = str(body["trigger_type"]).strip().lower()
+            if tt not in AUTOMATION_TRIGGERS:
+                raise ApiError(400, f"Unsupported trigger_type: {tt}")
+            rule.trigger_type = tt
+        if "trigger_config" in body and isinstance(body["trigger_config"], dict):
+            rule.trigger_config = body["trigger_config"]
+        if "action_type" in body:
+            at = str(body["action_type"]).strip().lower()
+            if at not in AUTOMATION_ACTIONS:
+                raise ApiError(400, f"Unsupported action_type: {at}")
+            rule.action_type = at
+        if "action_config" in body and isinstance(body["action_config"], dict):
+            rule.action_config = body["action_config"]
+        if "enabled" in body:
+            rule.enabled = bool(body["enabled"])
+
+        await db.commit()
+        return json(serialize_rule(rule))
+
+
+@automations_api_bp.delete("/<rule_id:uuid>")
+async def delete_automation_rule(request: Request, rule_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        rule = await db.scalar(
+            select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.owner_user_id == user.id)
+        )
+        if rule is None:
+            raise ApiError(404, "Automation rule not found")
+        if rule.scope == "ecosystem" and rule.ecosystem_id is not None:
+            caller = await caller_in(db, request, rule.ecosystem_id)
+            if not can_administer_ecosystem(caller, rule.ecosystem_id):
+                raise ApiError(403, "Only ecosystem stewards can manage ecosystem-scoped automation rules")
+        await db.delete(rule)
+        await db.commit()
+    return json({"deleted": True, "id": str(rule_id)})
+
+
+@automations_api_bp.post("/<rule_id:uuid>/test")
+async def test_automation_rule(request: Request, rule_id: uuid.UUID):
+    user, error = require_auth_user(request)
+    if error:
+        return error
+
+    async with request.app.ctx.db() as db:
+        rule = await db.scalar(
+            select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.owner_user_id == user.id)
+        )
+        if rule is None:
+            raise ApiError(404, "Automation rule not found")
+        if rule.scope == "ecosystem":
+            if rule.ecosystem_id is None:
+                raise ApiError(400, "'ecosystem_id' is required for ecosystem-scoped automation rules")
+            caller = await caller_in(db, request, rule.ecosystem_id)
+            if not can_administer_ecosystem(caller, rule.ecosystem_id):
+                raise ApiError(403, "Only ecosystem stewards can manage ecosystem-scoped automation rules")
+        elif rule.ecosystem_id is not None:
+            caller = await caller_in(db, request, rule.ecosystem_id)
+            if not is_active_member_in(caller, rule.ecosystem_id):
+                raise ApiError(403, "You can only scope personal automation rules to ecosystems where you are an active member")
+        result = await preview_automation_rule(db, rule)
+    return json(result)

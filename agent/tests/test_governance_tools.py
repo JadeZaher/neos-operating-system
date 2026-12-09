@@ -121,7 +121,7 @@ class TestCreateAgreementDraft:
         data = result["data"]
         assert data["agreement_id"].startswith("AGR-WELL-")
         assert data["status"] == "draft"
-        assert data["version"] == "0.1"
+        assert data["version"] == "1.0"
         assert data["review_date"] is not None
 
     async def test_create_agreement_draft_invalid_proposer(self, seeded_db, ecosystem_ids):

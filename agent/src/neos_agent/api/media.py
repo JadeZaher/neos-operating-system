@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 media_api_bp = Blueprint("media_api", url_prefix="/api/v1/media")
 
 _ALLOWED_MEDIA_SUFFIXES = (".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp")
+_MEDIA_MIME_TYPES = {
+    ".avif": "image/avif",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 _KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NoSuchObject", "NotFound"})
 _PRESIGN_TTL_SECONDS = 60 * 60
@@ -107,7 +115,9 @@ async def get_media_object(request: Request, object_key: str):
     if storage is None:
         bundled = _BUNDLED_MEDIA_ROOT / object_key
         if bundled.is_file():
-            return await file_response(bundled)
+            return await file_response(
+                bundled, mime_type=_MEDIA_MIME_TYPES.get(bundled.suffix.lower())
+            )
         return json({"error": "Media storage is unavailable"}, status=503)
 
     endpoint_url, access_key, secret_key, bucket, region, url_style = storage

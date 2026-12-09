@@ -25,7 +25,9 @@ from neos_agent.db.models import (
     AgreementRatificationRecord,
     AgreementVersion,
     AmendmentRecord,
+    DecisionRecord,
     Domain,
+    Ecosystem,
     Member,
     MemberAlignmentEvent,
     Proposal,
@@ -44,7 +46,7 @@ from neos_agent.services import dates
 from .errors import ApiError, get_scoped_or_404
 from .guards import authenticated, caller_in, reachable_ecosystem_ids
 from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_pagination, serialize_shared_ecosystem_ids
-from .policy import can_conduct_agreement_ceremony, can_register_agreement, is_active_member_in
+from .policy import can_conduct_agreement_ceremony, can_register_agreement, is_active_member_in, is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.services.agreement_consent import (
     agreement_consent_summary,
@@ -156,7 +158,7 @@ def _utcnow() -> _dt.datetime:
 
 def _agreement_to_list_item(a: Agreement) -> dict:
     """Convert an Agreement ORM instance to a serialisable dict."""
-    return AgreementListItem(
+    item = AgreementListItem(
         id=a.id,
         agreement_id=a.agreement_id,
         ecosystem_id=a.ecosystem_id,
@@ -172,6 +174,8 @@ def _agreement_to_list_item(a: Agreement) -> dict:
         created_at=a.created_at,
         review_overdue=review_overdue(a),
     ).model_dump(mode="json")
+    item["plain_summary"] = getattr(a, "plain_summary", None)
+    return item
 
 
 def review_overdue(a: Agreement, now: _dt.datetime | None = None) -> bool:
@@ -238,6 +242,8 @@ def _agreement_to_detail(a: Agreement) -> dict:
     ).model_dump(mode="json")
     data["version_fingerprint"] = a.version_fingerprint
     data["act_policy"] = normalize_act_policy(getattr(a, "act_policy", None))
+    data["plain_summary"] = getattr(a, "plain_summary", None)
+    data["removal_log"] = list(getattr(a, "removal_log", None) or [])
     return data
 
 
@@ -635,11 +641,21 @@ async def create_agreement(request: Request):
     agreement_id_str = f"AGR-{uuid.uuid4().hex[:8].upper()}"
 
     async with request.app.ctx.db() as db:
+        locked = await db.scalar(
+            select(Ecosystem.lock_direct_agreement_edits).where(Ecosystem.id == create_req.ecosystem_id)
+        )
+        if locked:
+            raise ApiError(
+                403,
+                "Direct agreement creation is locked for this ecosystem; submit a Proposal and register it after ratification.",
+                {"code": "AGREEMENT_EDITS_LOCKED"},
+            )
         domain_error = await _validate_prerequisite_domains(
             db, create_req.ecosystem_id, create_req.prerequisite_domain_ids
         )
         if domain_error:
             raise ApiError(400, domain_error)
+        plain_summary = (body.get("plain_summary") or "").strip() or None if isinstance(body.get("plain_summary"), str) else None
         agreement = Agreement(
             id=uuid.uuid4(),
             ecosystem_id=create_req.ecosystem_id,
@@ -652,6 +668,7 @@ async def create_agreement(request: Request):
             proposer=create_req.proposer,
             domain=create_req.domain,
             text=create_req.text,
+            plain_summary=plain_summary,
             hierarchy_level=create_req.hierarchy_level,
             affected_parties=create_req.affected_parties,
             review_date=create_req.review_date or default_review_date(create_req.type, dates.aoe_today()),
@@ -676,10 +693,10 @@ async def create_agreement(request: Request):
         return json(await _agreement_detail_payload(db, agreement, caller), status=201)
 
 
-@agreements_api_bp.put("/<agreement_id:uuid>")
+@agreements_api_bp.route("/<agreement_id:uuid>", methods=["PUT", "PATCH"])
 @authenticated
 async def update_agreement(request: Request, agreement_id: uuid.UUID):
-    """PUT /api/v1/agreements/:id -- update an agreement.
+    """PUT/PATCH /api/v1/agreements/:id -- update an agreement.
 
     Accepts JSON: AgreementUpdateRequest (only non-None fields are applied).
     Returns JSON: AgreementDetail
@@ -694,6 +711,15 @@ async def update_agreement(request: Request, agreement_id: uuid.UUID):
         agreement = await get_scoped_or_404(
             db, request, Agreement, agreement_id, options=_detail_options(), label="Agreement",
         )
+        locked = await db.scalar(
+            select(Ecosystem.lock_direct_agreement_edits).where(Ecosystem.id == agreement.ecosystem_id)
+        )
+        if locked:
+            raise ApiError(
+                403,
+                "Direct agreement edits are locked for this ecosystem; submit an amending Proposal instead.",
+                {"code": "AGREEMENT_EDITS_LOCKED"},
+            )
         actor = await caller_in(db, request, agreement.ecosystem_id)
         if not is_active_member_in(actor, agreement.ecosystem_id):
             raise ApiError(403, "Only an active ecosystem member may edit an agreement")
@@ -730,6 +756,9 @@ async def update_agreement(request: Request, agreement_id: uuid.UUID):
         )
         for field, value in update_data.items():
             setattr(agreement, field, value)
+        if "plain_summary" in body:
+            raw_ps = body.get("plain_summary")
+            agreement.plain_summary = raw_ps.strip() or None if isinstance(raw_ps, str) else None
 
         if text_changed:
             _bump_version(agreement)
@@ -882,6 +911,24 @@ async def record_member_consent(db, agreement: Agreement, actor: Member, attesta
         from neos_agent.services.join_gates import activate_if_ready
         from neos_agent.services.member_lifecycle import CONSENT_ACTIVATED
         await activate_if_ready(db, actor, trigger=CONSENT_ACTIVATED, notes=f"Consented to {agreement.title}")
+    from neos_agent.services.engagement_events import DomainOccurrence, emit_domain_occurrence
+    await emit_domain_occurrence(
+        db,
+        DomainOccurrence(
+            kind="agreement_consent",
+            action="consented",
+            source=consent,
+            ecosystem_id=agreement.ecosystem_id,
+            actor_user_id=actor.user_id,
+            member_id=actor.id,
+            metadata={
+                "agreement_id": str(agreement.id),
+                "agreement_version": agreement.version,
+                "consent_stance": consent.consent_stance,
+                "revision": consent.revision,
+            },
+        ),
+    )
     return consent
 
 
@@ -1057,6 +1104,24 @@ async def withdraw_agreement_consent(request: Request, agreement_id: uuid.UUID):
             from neos_agent.services.member_lifecycle import CONSENT_WITHDRAWN, record_transition
             record_transition(db, actor, "pending_consent", trigger=CONSENT_WITHDRAWN,
                               notes=f"Withdrew consent to {agreement.title}")
+        from neos_agent.services.engagement_events import DomainOccurrence, emit_domain_occurrence
+        await emit_domain_occurrence(
+            db,
+            DomainOccurrence(
+                kind="agreement_consent",
+                action="withdrawn",
+                source=consent,
+                ecosystem_id=agreement.ecosystem_id,
+                actor_user_id=actor.user_id,
+                member_id=actor.id,
+                metadata={
+                    "agreement_id": str(agreement.id),
+                    "agreement_version": agreement.version,
+                    "reason": withdrawal.reason,
+                    "revision": consent.revision,
+                },
+            ),
+        )
         await db.commit()
         await db.refresh(agreement)
         return json(await _agreement_detail_payload(db, agreement, actor))
@@ -1210,3 +1275,136 @@ async def rollback_agreement(request: Request, agreement_id: uuid.UUID, version_
 
         agreement = await _reload_for_detail(db, agreement.id)
         return json(await _agreement_detail_payload(db, agreement, actor))
+
+
+@agreements_api_bp.post("/<agreement_id:uuid>/initiate-archive")
+@authenticated
+async def initiate_emergency_archive(request: Request, agreement_id: uuid.UUID):
+    """POST /api/v1/agreements/:id/initiate-archive -- Steward A initiates 2-distinct-steward archival."""
+    body = request.json or {}
+    reason = (body.get("reason") or "").strip()
+    if len(reason) < 8:
+        raise ApiError(400, "A written reason (at least 8 characters) is required to initiate archival")
+
+    async with request.app.ctx.db() as db:
+        agreement = await get_scoped_or_404(
+            db, request, Agreement, agreement_id, options=_detail_options(), label="Agreement",
+        )
+        actor = await caller_in(db, request, agreement.ecosystem_id)
+        if not (is_steward_in(actor, agreement.ecosystem_id) and actor.current_status == "active"):
+            raise ApiError(403, "Only an active ecosystem steward may initiate agreement archival")
+        if agreement.status == "archived":
+            raise ApiError(409, "This agreement is already archived")
+
+        log = list(agreement.removal_log or [])
+        log.append({
+            "action": "archive_initiated",
+            "steward_member_id": str(actor.id),
+            "steward_name": actor.display_name,
+            "reason": reason,
+            "timestamp": _utcnow().isoformat(),
+        })
+        agreement.removal_log = log
+        await db.commit()
+
+        agreement = await _reload_for_detail(db, agreement.id)
+        payload = await _agreement_detail_payload(db, agreement, actor)
+        payload["archive_status"] = "pending_second_steward"
+        return json(payload, status=200)
+
+
+@agreements_api_bp.post("/<agreement_id:uuid>/confirm-archive")
+@authenticated
+async def confirm_emergency_archive(request: Request, agreement_id: uuid.UUID):
+    """POST /api/v1/agreements/:id/confirm-archive -- Steward B (!= Steward A) confirms archival, recording DecisionRecord + removal_log."""
+    body = request.json or {}
+    note = (body.get("note") or "").strip() or None
+
+    async with request.app.ctx.db() as db:
+        agreement = await get_scoped_or_404(
+            db, request, Agreement, agreement_id, options=_detail_options(), label="Agreement",
+        )
+        actor = await caller_in(db, request, agreement.ecosystem_id)
+        if not (is_steward_in(actor, agreement.ecosystem_id) and actor.current_status == "active"):
+            raise ApiError(403, "Only an active ecosystem steward may confirm agreement archival")
+        if agreement.status == "archived":
+            raise ApiError(409, "This agreement is already archived")
+
+        log = list(agreement.removal_log or [])
+        pending_init = None
+        for entry in reversed(log):
+            if isinstance(entry, dict) and entry.get("action") == "archive_confirmed":
+                break
+            if isinstance(entry, dict) and entry.get("action") == "archive_initiated":
+                pending_init = entry
+                break
+        if pending_init is None:
+            raise ApiError(409, "Archival must be initiated by a steward before it can be confirmed")
+
+        initiator_id = str(pending_init.get("steward_member_id") or "")
+        if initiator_id == str(actor.id):
+            raise ApiError(
+                403,
+                "A second, distinct steward must confirm archival; the initiating steward cannot self-confirm",
+                {"code": "DISTINCT_STEWARD_REQUIRED"},
+            )
+
+        now = _utcnow()
+        log.append({
+            "action": "archive_confirmed",
+            "steward_member_id": str(actor.id),
+            "steward_name": actor.display_name,
+            "initiator_member_id": initiator_id,
+            "initiator_name": pending_init.get("steward_name"),
+            "reason": pending_init.get("reason"),
+            "note": note,
+            "timestamp": now.isoformat(),
+        })
+        db.add(_snapshot_agreement(
+            agreement,
+            change_reason=f"2-steward archive confirmed by {actor.display_name}",
+            changed_by=actor.display_name,
+        ))
+        agreement.removal_log = log
+        agreement.status = "archived"
+        _regenerate_fingerprint(agreement)
+
+        db.add(AgreementCeremony(
+            id=uuid.uuid4(),
+            agreement_id=agreement.id,
+            stage="archived",
+            completed_by_member_id=actor.id,
+            outcome="emergency_archived",
+            evidence=f"2-steward archive: initiated by {pending_init.get('steward_name')} ({pending_init.get('reason')}); confirmed by {actor.display_name}",
+            completed_at=now,
+        ))
+        decision = DecisionRecord(
+            id=uuid.uuid4(),
+            ecosystem_id=agreement.ecosystem_id,
+            shared_ecosystem_ids=agreement.shared_ecosystem_ids,
+            record_id=f"DEC-ARC-{agreement.agreement_id}-{uuid.uuid4().hex[:6].upper()}",
+            date=now.date(),
+            holding=f"Agreement \"{agreement.title}\" ({agreement.agreement_id} v{agreement.version}) archived by 2-distinct-steward confirmation.",
+            ratio_decidendi=pending_init.get("reason"),
+            deliberation_summary=(
+                f"Initiated by steward {pending_init.get('steward_name')} and confirmed by distinct steward "
+                f"{actor.display_name}." + (f" Confirmation note: {note}" if note else "")
+            ),
+            source_skill="agreement-archive",
+            artifact_type="commitment",
+            artifact_reference=agreement.agreement_id,
+            source_agreement_id=agreement.id,
+            domain=agreement.domain,
+            precedent_level="binding",
+            status="active",
+            recorder=actor.display_name,
+            recorder_role="confirming steward",
+        )
+        db.add(decision)
+        await db.commit()
+
+        agreement = await _reload_for_detail(db, agreement.id)
+        payload = await _agreement_detail_payload(db, agreement, actor)
+        payload["decision_record_id"] = str(decision.id)
+        payload["archive_status"] = "archived"
+        return json(payload, status=200)

@@ -1,0 +1,2324 @@
+{
+  "slug": "omnione",
+  "name": "OmniOne Canon Pack",
+  "version": "1.0",
+  "canon_commit": "39cc990",
+  "description": "Complete OmniOne governance canon: 72 agreements across 9 value clusters, 47 plain-language walkthrough notes, and 14 ETHOS teams (12 primary across 6 layers with 45 solutions + 2 sub-teams) with starting 9-section Circle Charters.",
+  "level_scoping": "[ETHOS-required]: required to be an ETHOS. 51 agreements (was 64; 2026-08-09 merges retired 3.EA6→3.EA5 and 2.UA4→2.UA1; 2026-10-17 Josh retired 4.EA3 and 4.EA5, merged 8.EA3→8.EA5, added 2.EA9, moved 1.EA1→1.UA4 into the Universal layer, moved 2.EA8 up into 2.UA2, and merged 1.UA3→1.UA1; 2026-11-16 Josh's agreement walk merged, split, moved and retired agreements across all nine clusters, each change noted on its line). The required set is scoped by LEVEL, because the levels are genuinely different. The character and sense-making requirements hold at every level. The economic requirements belong to Level 2, where a group is inside an ecosystem and a shared financial is required. At Level 2A nobody is paid, so the economic and intellectual-property requirements fall away: it is access for time. Level 1 is not inside the ecosystem, so the ecosystem's economic requirements do not reach it; what is asked of a Level 1 is that it is contributing and that the ETHOS inside it is built to contribute. The level scoping lives in the ETHOS Book's projects/ethos-book/level-1-required-list.md. Being an ETHOS is being certified; there is no uncertified ETHOS. The genuinely open layer is Nexus, which is not an ETHOS.",
+  "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+  "value_clusters": [
+    {
+      "number": 1,
+      "name": "Integrity & Honor",
+      "description": "reliability of word, trust, ethical consistency. Includes integrity, honesty, honor, accountability, keeping agreements."
+    },
+    {
+      "number": 2,
+      "name": "Consent, Agency & Freedom",
+      "description": "freedom of choice and non-coercion. Includes consent, self-governance, freedom of choice, voluntary participation, right to exit."
+    },
+    {
+      "number": 3,
+      "name": "Fairness, Equity & Reciprocity",
+      "description": "just treatment relative to contribution. Includes fairness, equity, reciprocity, proportionality, non-exploitation."
+    },
+    {
+      "number": 4,
+      "name": "Transparency & Truth",
+      "description": "shared access to information for trust. Includes transparency, clarity, truth-telling, visibility."
+    },
+    {
+      "number": 5,
+      "name": "Collaboration & Collective Intelligence",
+      "description": "thinking and acting together coherently. Includes collaboration, coordination, shared sense-making, co-creation."
+    },
+    {
+      "number": 6,
+      "name": "Stewardship & Responsibility",
+      "description": "care for resources, roles, long-term impacts. Includes stewardship, responsibility, caretaking, sustainability, works/IP, roles."
+    },
+    {
+      "number": 7,
+      "name": "Learning, Adaptability & Evolution",
+      "description": "capacity to evolve without collapse. Includes learning, adaptability, experimentation, feedback, iteration."
+    },
+    {
+      "number": 8,
+      "name": "Belonging, Dignity & Participation",
+      "description": "relational safety and meaningful inclusion. Includes belonging, dignity, inclusion, participation, mutual respect."
+    },
+    {
+      "number": 9,
+      "name": "Life, Health & Regeneration",
+      "description": "thriving of life systems beyond survival. Includes health, regeneration, vitality, ecological well-being, resilience."
+    }
+  ],
+  "walkthrough_links": {
+    "Relocating Process": "relocating-process",
+    "Solutionary Culture": "solutionary-culture"
+  },
+  "walkthrough_sections": {
+    "relocating-process": {
+      "title": "Relocating Process",
+      "body": "#### General\n- A new paradigm is Self-organized. Meaning no \"solo\" actors. If you have a role, it needs to be with a team.\n- Each person gets to choose to work with others - to have a role and a team. This means when roles come together to create a team, a GenPlan and sometimes SpecPlan will be submitted by the individuals and those individuals should have already figured out how they plan to work together.\n- Anytime anyone on any team doesn't want to work with another, they should first pursue coaching which is the first step in the relocating process. After attempting every step in the full relocating process, the people involved can relocate.\n\n#### Relocating Process\n💡 It's no one's job to \"fire\" anyone from a self-organized entity. The process below will be sought for any questionable circumstances.\n- If any people are having personal issues within a team they run the following process to help them solve the issue before splitting.\n    - 1st: One actively seeks to resolve by creating space and engaging in a heart-centered process 1-on-1. (LINK: [solutionary culture](https://www.notion.so/2e5e20789cdd4439ab74b0d414dd41e2))\n    - 2nd: Seek coaching from a third party (another person in *The Ecosystem)*\n        - <u>Internal Coaching</u>\n    - 3rd: If coaching does not resolve the issue the next step is to engage in a reconciliation process with the collective team on a weekly call\n        - <u>Reconciliation Process</u>\n    - \\* It's best not to split whenever possible in order to maintain team coherency and overall efficiency\n- To relocate your time and energy to a different role this must be discussed with the team on a call and should be pursued in a way that does not overburden or stress anyone else and/or the collective movement itself\n- Depending on the role in question; you transition out of a role and into a new role in accordance with the smoothest process possible as determined by each of the teams involved (no specific guidelines - keep the flow and energy high)\n    - check-in with the team you are “off-boarding” from and the one you are on-boarding to before taking any action\n- <u>Replacing a vacant role</u>: The responsibility of the now-vacant role will become the responsibility of the team\n    - If the role can be filled internally with the already established team, this is best.\n    - If another person needs to be on-boarded into the team to fill this role the team will request help via the ACT process and will be further discussed on a weekly call.\n    - finding a replacement for the role\n        - Internally\n            - Are there people in the Ecosystem who could fill this role?\n            - Is there anyone waiting in “the pool”?\n        - Externally\n            - Post listing to NEXUS Townhall first\n            - Second to this - if you wish to seek to fill this role by advertising to the larger outside world, make sure to check in with the marketing guidelines and team(s) before doing so\n- <u>Temporary Projects & Collaborators</u>: Joining a team for a shorter sprint\n    - Team will onboard as if a permanent teammate (Obtaining any “Badges”).\n    - Access will be granted by the team for the time period they choose.\n    - Later, re-entering that team to help on another project will be much easier as the person has the required badge already.\n\n#### Accountability\n- The rest of the team is obligated to keep each individual in check: accountability protocols are flexible and determined within each group.\n    - The accountability of the team itself to the Ecosystem is maintained by “System Overview & Coordination”\n- If everyone on a team requests the removal of that person, then that person will have to find a new team.\n    - If it is a partial desire then the above outlined “Relocating Process” should be pursued and team synergy should be sought to be restored\n- If someone does not follow the agreements after warnings and gentle reminders, then they may lose their role and reciprocation.\n- If someone cannot complete the scope of their role or is too busy to finish their role, after warnings and gentle reminders, then they may lose their role and reciprocation or they may lose some accountability attached to that role.\n\n#### Onboarding to a new role\n- You can be assigned to a role as per discussion with the team or group who you wish to join - a call is likely best to establish alignment before creating a proposal - following the ACT process. \n- Any competency training that is needed or “Badges” will need to be gained by the onboarding individual.\n    - This will determine access for now and into the future. (Based on the team's willingness to extend access to information)\n- Do not assume you have a role. Always ask! Also, the scope of the role should be very clear to others. This includes within a team relating to day-to-day relations. \n\n#### Leadership\n- Do not assume your sense-making process is one where everyone follows you. If the team agrees to that, then that can be the chosen decision-making process. However, if they don't then that will need to be clearly understood and respected before moving forward.\n    - If a “Leader” wishes to establish themselves within a team or if the team itself wishes to appoint one individual as the “Leader” this will need to be clearly agreed upon by everyone on the team via the creation of a proposal and the unfolding of the ACT process.\n        - The role of this leader and the scope of impact for their decision-making will need to be clearly outlined and part of this agreement"
+    },
+    "solutionary-culture": {
+      "title": "Solutionary Culture",
+      "body": "### When you have an upset with someone. It's your job to:\n1. Check the Universal Agreements and all agreement fields involving the other to see if you are handling the situation right.\n2. Take a look at the Agreements to see if there are any agreements that were not honored.\n\n### If there was an existing agreement not being honored:\n- Give a gentle reminder of the Agreements not being honored\n- If that's not working\n- [Coaching is an option](#conflict-resolution-methodologies)\n- or\n- Bring this to the collective so that we may clarify our agreements/intentions and create accountability to honor what everyone is counting on for each of us to follow.\n- This is done globally through the RED FLAG process.\n- RED FLAG - A red flag can be given to someone who is not following agreements after being reminded or for potentially detrimental situations. Globally this would be handled by the Wisdom Council. If there is no Wisdom Council, then the whole systems designers (or founders) and coaches would review the red flag. If there are no coaches, then everyone would review together.\n- The person(s) who received the red flag may not continue official operations till the issue is resolved. The abuse of the red flag process will be dealt with if it becomes a problem. The Wisdom council or group overseeing the RED FLAG process (Group with AGENCY) may instill an accountability for anyone raising too many false flags. Detrimental situations may require a new agreement.\n- The group with AGENCY would then look to the accountability standards and/or propose one to rectify the situation.\n\n### If there is not an agreement to cover this issue:\n1. Understand that the upset is 100% yours and you need to deal with that.\n2. If there is a problem you are experiencing and you feel there is a solution, you may create a proposal to address this and bring it to the collective field.\n\n### Conflict Resolution Methodologies\n\n#### Conflict Facilitation & Mediation\n\n##### 1. Chosen Mediator\nWhen a conflict calls for facilitation or mediation, the people in the conflict choose their facilitator or mediator. No mediator is ever assigned against a participant's will: the open-choice norm is the system. If no shared choice emerges within the conflict's timeline, the Conflict Resolution Timer and the coach ladder carry the escalation as written.\n\n##### 2. Trained Facilitation Bench\nFacilitation and Nonviolent Communication training are standing parts of everyone's development. The ecosystem maintains trained facilitators among its own people, practiced during the live runs, and the bench grows as more people join. NVC is the base repair practice, as the Accountability Standards already encode.\n\n##### 3. Process Library Integration\nThe ecosystem's documented conflict-resolution processes, the existing library beyond what is written into canon, are recognized resources: usable by reference now, and to be incorporated into the canon documents as integration work proceeds. Until incorporated, the Conflict Resolution Timer, the coach ladder, the Accountability Standards, and Relocating remain the binding spine.\n\n#### Restorative Repair Format: Questions + NVC\n\n##### 1. The Restorative Questions\nWhen a facilitated repair conversation convenes, under the chosen-mediator norm, the facilitator may run the restorative format: each affected person is asked, in turn,\n1. What happened?\n2. What were you thinking and feeling at the time?\n3. Who has been affected, and how?\n4. What do you need now?\n5. How do we repair and move forward together?\n\nEveryone touched by the situation answers; the conversation belongs to the people in it, not to the facilitator.\n\n##### 2. NVC as the Frame\nThe session is held in Nonviolent Communication: observations distinguished from evaluations, feelings named, needs surfaced, requests made clearly. NVC is runnable at any facilitation, not only formal repair, and is a trainable skill carried by the facilitation bench as standing development for everyone (per Conflict Facilitation & Mediation).\n\n##### 3. Output\nA repair session that resolves produces a clear, consented repair agreement, measurable per the measurability doctrine, recorded like any agreement. A session that does not resolve continues along the Conflict Resolution Timer as written.\n\n##### 4. Library Growth\nThis format is the first incorporated entry of the conflict-process library; further processes are added as the integration work proceeds."
+    }
+  },
+  "agreements": [
+    {
+      "code": "1.UA1",
+      "title": "1.UA1 — Integrity & Honor: I agree to honor all agreements and agreement fields I enter into, including shared access to...",
+      "text": "I agree to honor all agreements and agreement fields I enter into, including shared access to information, tools, and platforms, and I honor my earlier agreements while making new ones, using the correct channels to update a past agreement. If I am unable to honor an agreement, or need to step back from a commitment, I will communicate this in a timely manner to those affected; I may lose access per the access agreements attached.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-10-17: absorbs the former `1.UA3`; 2026-11-16 absorbs the step-back part of the former `5.EA7`.",
+      "plain_summary": "Access agreements cover what we share as a team: information, tools, platforms and spaces. If someone keeps mistreating what is shared or dishonoring the agreements around it, they can lose access to it, because misuse can break things for everyone else who relies on it. You will learn the access agreements in detail later."
+    },
+    {
+      "code": "1.UA2",
+      "title": "1.UA2 — Integrity & Honor: I can lose access to the Ecosystem if I continue to act in opposition to agreement fields I a...",
+      "text": "I can lose access to the Ecosystem if I continue to act in opposition to agreement fields I am part of. If I lose access, I may be asked to attend a Training Course (possible fees).",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "universal",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "The training course itself is free. If someone has to walk you through it, you pay for their time. Everyone in our system is paid for their time, and while your access is paused you take part as someone from outside for that work."
+    },
+    {
+      "code": "1.EA2",
+      "title": "1.EA2 — Integrity & Honor: Once agreed, I commit to honor the ETHOS GenPlan and adopt its collective intent, as a shared...",
+      "text": "Once agreed, I commit to honor the ETHOS GenPlan and adopt its collective intent, as a shared co-creation I take part in.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "This is also a button at the end of your GenPlan. When you finish ecosystem onboarding and your team's plan becomes yours, you click it, and that is how you enter."
+    },
+    {
+      "code": "1.EA3",
+      "title": "1.EA3 — Integrity & Honor: When leaving an ETHOS agreement field, I will make clear to everyone in it why, follow the [r...",
+      "text": "When leaving an ETHOS agreement field, I will make clear to everyone in it why, follow the [relocating process](#relocating-process), and honor all emergent works agreements even after leaving. I also follow the relocating process when I help a teammate who is relocating.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `2.EA5`.",
+      "plain_summary": "Relocating isn't always about leaving, and it's never a bad thing in itself. The [Relocating Process] is used for many kinds of moves, such as joining at onboarding, switching teams, a team splitting or expanding, or a team that has lost someone and needs to reshape. Whatever the reason, the same process keeps everyone clear and supported. Each team may make its own variations, and those are written in your GenPlan."
+    },
+    {
+      "code": "1.EA4",
+      "title": "1.EA4 — Integrity & Honor: Should I leave in a dishonorable manner, I may not be invited back into similar agreement fields",
+      "text": "Should I leave in a dishonorable manner, I may not be invited back into similar agreement fields.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "What counts as dishonorable is decided case by case, by the group. Infractions come in three tiers: minor, medium and major. A minor one is never dishonorable. A medium one can be, depending on what it is. Major ones are, for example: killing, stealing, rape, falsifying information, slander in the media, and giving confidential information to other companies."
+    },
+    {
+      "code": "1.EA5",
+      "title": "1.EA5 — Integrity & Honor: I will consider my previous obligations before starting a new one; all previous agreements ar...",
+      "text": "I will consider my previous obligations before starting a new one; all previous agreements are considered at that moment.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "We plan to have shared calendars that show when a role, or a person, is too full, so a request for your time can be seen against what you already carry. Until then, this is yours to check."
+    },
+    {
+      "code": "1.EA6",
+      "title": "1.EA6 — Integrity & Honor: If I break an agreement, I will receive gentle warnings and possible team/Ecosystem discussio...",
+      "text": "If I break an agreement, I will receive gentle warnings and possible team/Ecosystem discussions and interventions from the System Overview & Coordination circle; new agreements may be made to streamline coherency.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "System Overview & Coordination is one of our ETHOS, a circle whose work is to coordinate across the ecosystem and help everyone."
+    },
+    {
+      "code": "1.EA7",
+      "title": "1.EA7 — Integrity & Honor: I understand and agree that an ETHOS begins operating as an ETHOS once its GenPlan is approve...",
+      "text": "I understand and agree that an ETHOS begins operating as an ETHOS once its GenPlan is approved, and I don't start work as part of that team until it is official.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "It becomes official at ecosystem onboarding."
+    },
+    {
+      "code": "1.EA8",
+      "title": "1.EA8 — Integrity & Honor: GenPlans are adopted and modified by the consensus of everyone the modification affects, and...",
+      "text": "GenPlans are adopted and modified by the consensus of everyone the modification affects, and by the whole ecosystem's consensus where it affects everyone. If a modification that is needed as a solution is being blocked, it can be run through the ACT process.",
+      "cluster": 1,
+      "cluster_name": "Integrity & Honor",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "We always look for consensus. ACT is for a solution that has to happen: something already agreed is not working and needs to change. A modification nobody needs is simply left until there is consensus."
+    },
+    {
+      "code": "2.UA1",
+      "title": "2.UA1 — Consent, Agency & Freedom: I will only enter a space (physical or digital) if I am in full alignment with the new-paradi...",
+      "text": "I will only enter a space (physical or digital) if I am in full alignment with the new-paradigm agreements posted there, and I will abide by them (checking meeting announcements, document headers, and the like).",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-08-09: absorbs the former `2.UA4`.",
+      "plain_summary": "In the new paradigm the agreements are always out front of a space, physical or digital, before anyone steps in. Everyone knows what they are walking into, so they can choose freely, and nobody is held to something they never saw."
+    },
+    {
+      "code": "2.UA2",
+      "title": "2.UA2 — Consent, Agency & Freedom: Freedom is the highest priority",
+      "text": "Freedom is the highest priority. I will not impose my will upon others or stand in the way of their decisions, and I will not use threats, urgency, pressure, or the threat of exclusion to obtain someone's agreement.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-10-17: absorbs the former `2.EA8`; merged 2026-11-16: absorbs the former `2.UA3`.",
+      "plain_summary": null
+    },
+    {
+      "code": "2.UA5",
+      "title": "2.UA5 — Consent, Agency & Freedom: If I do not honor space agreements, the stewarding group may make this visible in the Univers...",
+      "text": "If I do not honor space agreements, the stewarding group may make this visible in the Universal field; I may lose access to a space, and repeatedly, to areas/resources or the Ecosystem.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "was `2.EA6`; moved to the Universal layer 2026-11-16, Josh.",
+      "plain_summary": "When you step into a space, your actions there are remembered: there is a reputation economy, and nothing is kept secret from each other. The group that stewards a space decides its agreements and whether to invite you back if you do not follow them. You are only ever held to agreements you could read before you arrived; you never get in trouble for something that was not clear."
+    },
+    {
+      "code": "2.EA1",
+      "title": "2.EA1 — Consent, Agency & Freedom: It is everyone's choice who to work with; if I cannot work with others, the team may separate...",
+      "text": "It is everyone's choice who to work with; if I cannot work with others, the team may separate and I may relocate to new roles.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "If you do not want to work with someone, you do not have to, and they do not have to work with you. You never have to show up to a meeting either. Nobody here is forced to do anything; what you do not do, you are not reciprocated for."
+    },
+    {
+      "code": "2.EA2",
+      "title": "2.EA2 — Consent, Agency & Freedom: The ETHOS may help with relocation but is not obligated; it is ultimately the individual's ch...",
+      "text": "The ETHOS may help with relocation but is not obligated; it is ultimately the individual's choice.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "2.EA3",
+      "title": "2.EA3 — Consent, Agency & Freedom: Space Agreements are held by all present; as a Steward I will not change them without the con...",
+      "text": "Space Agreements are held by all present; as a Steward I will not change them without the consent of all currently involved.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "space",
+      "ethos_critical": false,
+      "tags": [
+        "[Space layer]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Anywhere you go in the new paradigm, the agreements are clear before you arrive: what happens, at what time, in what place. Those are the space agreements. Say you sign up for an event and fly halfway across the world, and it rains: nobody gets to say \"I'm the leader, we're changing it\" after you have paid and arrived. If the plan has to change, everyone involved decides what it looks like for them, and that may be two or three different things. Nobody is forced into something they did not agree to."
+    },
+    {
+      "code": "2.EA4",
+      "title": "2.EA4 — Consent, Agency & Freedom: I do not have to attend any meeting; I may watch a recording, change roles, or find another s...",
+      "text": "I do not have to attend any meeting; I may watch a recording, change roles, or find another solution.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "You never have to come to a meeting, and you do not have to work with anyone. If you will not be there, say so in good time and ask for the recording (or ask for one to be made), then watch it and do your part. Whoever stewards a meeting can set agreements for it. If a decision or an action needed you and you did not take part, you are not reciprocated for it, and you stay in integrity with what you said you would do. If missing things keeps becoming a problem, you may lose the role. There will be a place to say why you could not come; you may simply be busy."
+    },
+    {
+      "code": "2.EA7",
+      "title": "2.EA7 — Consent, Agency & Freedom: As a Steward of a new paradigm space, I will post/share all space agreements to those enterin...",
+      "text": "As a Steward of a new paradigm space, I will post/share all space agreements to those entering: before arrival and on/near the entrance, easily accessible.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "space",
+      "ethos_critical": false,
+      "tags": [
+        "[Space layer]"
+      ],
+      "canon_note": null,
+      "plain_summary": "A steward is whoever sets up and holds a space: starting an online meeting, a group or an event, administering or facilitating it. The steward decides the space's agreements and makes sure they are posted and clear. This applies to new paradigm spaces only, not your home or an old paradigm workplace."
+    },
+    {
+      "code": "2.EA10",
+      "title": "2.EA10 — Consent, Agency & Freedom: I will leave shared workspaces usable, even if digital",
+      "text": "I will leave shared workspaces usable, even if digital.",
+      "cluster": 2,
+      "cluster_name": "Consent, Agency & Freedom",
+      "layer": "ethos",
+      "field": "space",
+      "ethos_critical": false,
+      "tags": [
+        "[Space layer]"
+      ],
+      "canon_note": "split out of `5.EA7`, 2026-11-16, Josh.",
+      "plain_summary": null
+    },
+    {
+      "code": "3.EA2",
+      "title": "3.EA2 — Fairness, Equity & Reciprocity: While I am relocating to a new role, I still receive my paychecks and other agreed-upon resou...",
+      "text": "While I am relocating to a new role, I still receive my paychecks and other agreed-upon resources; if I end up without a new role, my compensation and resource reciprocation are put on hold until I take one.",
+      "cluster": 3,
+      "cluster_name": "Fairness, Equity & Reciprocity",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "3.EA3",
+      "title": "3.EA3 — Fairness, Equity & Reciprocity: In OmniOne, the contribution minimum is part time, 20 hours a week",
+      "text": "In OmniOne, the contribution minimum is part time, 20 hours a week. Once an ETHOS has the fund for its basic-needs program, everyone contributing at least that receives the basic needs package set in the EcoPlan or GenPlan, and reciprocation follows the Fountain Model.",
+      "cluster": 3,
+      "cluster_name": "Fairness, Equity & Reciprocity",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `3.EA4`; ecosystem-specific detail for the all-ETHOS `3.EA7`.",
+      "plain_summary": "Reciprocation is fair: you are reciprocated for what you do, and not for what you do not do. We are building this together. Basic needs start as a standard so we have a clear guideline to build our new economies on, and they rise as we build: travel, vacations, food, computers, and more can become part of them. Details can vary some from ETHOS to ETHOS, so be aware of that. Basic needs come first, always: everyone pitching in has their basic needs met before anyone takes more. Before an ETHOS has its basic-needs program, fair commissions can be paid in place of basic needs, as agreed for each case, and the rest goes to the ecosystem, where it builds up the basic-needs program. Once basic needs are covered for everyone, commissions can sit on top of them."
+    },
+    {
+      "code": "3.EA5",
+      "title": "3.EA5 — Fairness, Equity & Reciprocity: I understand and agree that, like a nonprofit, all profit and surplus left after the first tw...",
+      "text": "I understand and agree that, like a nonprofit, all profit and surplus left after the first two phases of the Fountain Model goes into the ecosystem's pool; that once the pool has distributed to each team, what remains is used, by recorded decision, to acquire shared assets for access, each one put to use, and to replace group expenditures with what is held in common; and that payouts happen by raising the basic needs program.",
+      "cluster": 3,
+      "cluster_name": "Fairness, Equity & Reciprocity",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-08-09: absorbs the former `3.EA6`.",
+      "plain_summary": "The ecosystem works from profit: when there is nothing left to expand on, it keeps acquiring collective property, and anything acquired is used (land is never bought to sit)."
+    },
+    {
+      "code": "3.EA7",
+      "title": "3.EA7 — Fairness, Equity & Reciprocity: An ETHOS provides for the basic needs of every person in its agreement field once it has the...",
+      "text": "An ETHOS provides for the basic needs of every person in its agreement field once it has the fund to carry that program. Each person commits with their team to what they contribute, at or above the ETHOS's contribution minimum. Each ETHOS sets its contribution minimum and decides what basic needs cover.",
+      "cluster": 3,
+      "cluster_name": "Fairness, Equity & Reciprocity",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "all-ETHOS version; OmniOne's specifics are in `3.EA3`.",
+      "plain_summary": "This goes along with taking care of yourself (9.UA1, and 9.EA1 while your ETHOS lacks income). Don't give more than you can, especially while reciprocation isn't available yet."
+    },
+    {
+      "code": "3.EA8",
+      "title": "3.EA8 — Fairness, Equity & Reciprocity: Our ETHOS states its maximum individual compensation in its GenPlan as a multiple of the Wage...",
+      "text": "Our ETHOS states its maximum individual compensation in its GenPlan as a multiple of the WageIndicator living wage for where each person lives, and does not exceed it. Wherever we can, we provide shared living and shared-cost solutions first, because coordinating that way goes further for a person than a higher wage does. The ceiling is the limit, and better optimization is what we aim for.",
+      "cluster": 3,
+      "cluster_name": "Fairness, Equity & Reciprocity",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "This is the backup, the last resort. The Fountain Model comes first: each team proposes in its GenPlan how reciprocation works (commissions, when basic needs start, its minimum viable product). When an ETHOS does pay people money, the living wage indicator sets the ceiling. Most ETHOS inside the ecosystem do not pay cash; anyone can still go and work for cash."
+    },
+    {
+      "code": "4.UA1",
+      "title": "4.UA1 — Transparency & Truth: I agree to always speak the truth to the best of my ability",
+      "text": "I agree to always speak the truth to the best of my ability.",
+      "cluster": 4,
+      "cluster_name": "Transparency & Truth",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "This one is measurable: when someone clearly knew something and said the opposite, that is not speaking the truth."
+    },
+    {
+      "code": "4.UA2",
+      "title": "4.UA2 — Transparency & Truth: Stability from an agreement field is an advantage; I will not request, enter, or imply tacit...",
+      "text": "Stability from an agreement field is an advantage; I will not request, enter, or imply tacit agreements of significant consequence.",
+      "cluster": 4,
+      "cluster_name": "Transparency & Truth",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "A tacit agreement is one that is assumed or implied and never actually stated or agreed: \"I thought you said you'd cover it.\" Agreement fields are different from personal agreements, and from agreements made with the law; those are not what we mean here, and they are not held accountable the same way. Our fields are held by everyone and tied to access, which makes accountability simple. Tacit agreements create chaos and disorder, so we make agreements through our processes instead of with each other on the side. If someone keeps doing it, people will remind them and talk it through; if it continues it goes to remediation and is red flagged, like anything else."
+    },
+    {
+      "code": "4.EA1",
+      "title": "4.EA1 — Transparency & Truth: Timelines are set by each group and may change from the default",
+      "text": "Timelines are set by each group and may change from the default. Transparency in communicating intentions, expectations and abilities enables good decisions, so whenever I'm unsure about a timeline or about fulfilling a task in time, I will check in with the group.",
+      "cluster": 4,
+      "cluster_name": "Transparency & Truth",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `5.EA8`.",
+      "plain_summary": "Integrity means doing what you said you would do, by when you said you would do it, and when you cannot, cleaning it up and making a new commitment. It is not about being perfect; it is about communicating clearly. The shared calendars we are building will help with timing."
+    },
+    {
+      "code": "4.EA2",
+      "title": "4.EA2 — Transparency & Truth: All shared works will be 100% transparent to those within the same agreement fields",
+      "text": "All shared works will be 100% transparent to those within the same agreement fields.",
+      "cluster": 4,
+      "cluster_name": "Transparency & Truth",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Whichever agreement fields you share with someone, ecosystem or ETHOS or both, the shared works in them are transparent to you. Our shared material sits in the Meta Library, in three levels: Level 1 is open, close to open source, even for people still coming in; Level 2 is open to everyone in the ecosystem; Level 3 is specific to a team, and anyone who really needs something there can request it."
+    },
+    {
+      "code": "4.EA4",
+      "title": "4.EA4 — Transparency & Truth: I understand and agree that every ETHOS keeps a record of all money in and all money out, whe...",
+      "text": "I understand and agree that every ETHOS keeps a record of all money in and all money out, where everyone in its agreement field can see it: every expenditure and what it was for, and what each person was paid; and whenever I handle money, I keep that record.",
+      "cluster": 4,
+      "cluster_name": "Transparency & Truth",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "5.EA1",
+      "title": "5.EA1 — Collaboration & Collective Intelligence: ACT is the default way of deciding",
+      "text": "ACT is the default way of deciding. Inside one ETHOS team, the team may choose another way for its own decisions by consensus; anyone on the team can flag that it is not working and the team goes back to ACT, and leaving ACT again takes consensus. Decisions between teams, with the wider ecosystem and at Town Hall always use ACT.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "split 2026-11-16: the solutions part is now `5.EA17`.",
+      "plain_summary": "A team can try other ways of deciding for its own decisions, like having one person lead for a while, once everyone on the team agrees. If it isn't working, anyone on the team can flag it and the team goes back to ACT, and trying another way again takes everyone's agreement."
+    },
+    {
+      "code": "5.EA2",
+      "title": "5.EA2 — Collaboration & Collective Intelligence: If I do not honor set timelines, proposals and projects may proceed without me and be complet...",
+      "text": "If I do not honor set timelines, proposals and projects may proceed without me and be completed by others.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "We're all working together, and some things have to keep moving. If a role isn't on track or can't get something done in time, help can come in, or someone else can take it on if needed."
+    },
+    {
+      "code": "5.EA3",
+      "title": "5.EA3 — Collaboration & Collective Intelligence: I will review and respond to proposals (concerns, additions or amendments) within the specifi...",
+      "text": "I will review and respond to proposals (concerns, additions or amendments) within the specified time, or request an extension, and I understand that if I don't, the proposal may go forward without me.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Every proposal has a set time to respond. Each team sets its own; three to seven days is common, and a proposal can close sooner once everyone has responded. If you want to be part of a decision, respond within that time. The proposal will be in your inbox. If you don't respond, it goes forward without you."
+    },
+    {
+      "code": "5.EA4",
+      "title": "5.EA4 — Collaboration & Collective Intelligence: I will honor the agreed-upon protocols for each type of meeting or event I attend",
+      "text": "I will honor the agreed-upon protocols for each type of meeting or event I attend.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Every official meeting should have its agreements posted, so it's clear what's expected. If they aren't posted or aren't clear, you're welcome to flag it."
+    },
+    {
+      "code": "5.EA5",
+      "title": "5.EA5 — Collaboration & Collective Intelligence: I will seek the support of my fellow co-creators on team decisions when unclear, before acting",
+      "text": "I will seek the support of my fellow co-creators on team decisions when unclear, before acting.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "5.EA6",
+      "title": "5.EA6 — Collaboration & Collective Intelligence: I will keep the team updated on the work I am carrying, at the check-in times the team sets f...",
+      "text": "I will keep the team updated on the work I am carrying, at the check-in times the team sets for that work, so the team moves coherently together in communication, availability, and commitment.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Each team sets check-in times for its work. Keep the team updated at those times, so nobody is left guessing and nobody can say you kept them in the dark."
+    },
+    {
+      "code": "5.EA7",
+      "title": "5.EA7 — Collaboration & Collective Intelligence: When something doesn't feel aligned, I will state my concerns before moving forward, using th...",
+      "text": "When something doesn't feel aligned, I will state my concerns before moving forward, using the existing channels and processes in the ETHOS, both for my own initiatives and for my additions, amendments or concerns on a proposal.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "split 2026-11-16: absorbs the former `5.EA9`; contracts and public statements are now `5.EA16`, shared workspaces `2.EA10`, stepping back `1.UA1`.",
+      "plain_summary": "No individual makes a contract anyway. Contracts are always made by an entity. An entity can make contracts about its own work freely, but anything that brings in money, makes a contract, or speaks publicly about the ecosystem is approved through the ecosystem's channels first."
+    },
+    {
+      "code": "5.EA11",
+      "title": "5.EA11 — Collaboration & Collective Intelligence: When I cannot resolve a conflict I have with someone using the tools available to us, I will...",
+      "text": "When I cannot resolve a conflict I have with someone using the tools available to us, I will turn to an expert coach; if coaching doesn't work, the issue can go to the whole community or all involved.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "See [Solutionary Culture]."
+    },
+    {
+      "code": "5.EA12",
+      "title": "5.EA12 — Collaboration & Collective Intelligence: If I have a question or concern about any role, its scope or its accountabilities (including...",
+      "text": "If I have a question or concern about any role, its scope or its accountabilities (including a stewardship role), I will raise it through the clear channels available, such as a request to that role's team; if it isn't handled there, the coordination circle can help.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "5.EA13",
+      "title": "5.EA13 — Collaboration & Collective Intelligence: I understand and agree that it is much harder to change plans already in motion than to take...",
+      "text": "I understand and agree that it is much harder to change plans already in motion than to take part fully in every phase, so I commit to doing my best and showing up from the start.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "It's like a change order on a house. Once work is planned and partly done, changing it costs time and resources. If someone keeps asking for changes late, the team falls behind, people won't want to work with them, and it reflects badly on the ecosystem."
+    },
+    {
+      "code": "5.EA14",
+      "title": "5.EA14 — Collaboration & Collective Intelligence: Co-creation is an art",
+      "text": "Co-creation is an art. I will learn the material and be an open, willing participant. I will make and abide by co-creator agreements; if I block or coerce, I may lose co-creator-badge access even if I've taken the education.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "5.EA15",
+      "title": "5.EA15 — Collaboration & Collective Intelligence: Every critical role in an ETHOS has a written handover note, kept current, saying what the ro...",
+      "text": "Every critical role in an ETHOS has a written handover note, kept current, saying what the role does, where its access and records are, and its current state, and at least one other person able to perform it.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "We aim for each one, teach one, knowing it won't always be in place yet. If you have a skill only you can do, please share it. Otherwise, when you're away, the work gets stuck and someone will have to replace you, and you may not have the role when you get back."
+    },
+    {
+      "code": "5.EA16",
+      "title": "5.EA16 — Collaboration & Collective Intelligence: No one makes a contract or a public statement on behalf of the ecosystem without authorization",
+      "text": "No one makes a contract or a public statement on behalf of the ecosystem without authorization. Any contract or public statement made by an entity within the ecosystem goes through the approved channels.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "split out of `5.EA7`, 2026-11-16, Josh.",
+      "plain_summary": null
+    },
+    {
+      "code": "5.EA17",
+      "title": "5.EA17 — Collaboration & Collective Intelligence: As part of a solutionary culture, I agree to focus on solutions",
+      "text": "As part of a solutionary culture, I agree to focus on solutions. Once a problem is fully identified, I work on solving it, and if I keep focusing on the problem instead, I may be called in.",
+      "cluster": 5,
+      "cluster_name": "Collaboration & Collective Intelligence",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "split out of `5.EA1`, 2026-11-16, Josh.",
+      "plain_summary": null
+    },
+    {
+      "code": "6.UA1",
+      "title": "6.UA1 — Stewardship & Responsibility: If I break a law, I will deal with the repercussions of my legal jurisdiction",
+      "text": "If I break a law, I will deal with the repercussions of my legal jurisdiction. Serious harm to another person is not listed out in these agreements, and it is part of what I agree to here all the same, handled by the law where I am. My personal actions are my own, and neither the ETHOS, the ecosystem, nor anyone else is responsible for them.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA1",
+      "title": "6.EA1 — Stewardship & Responsibility: Collective funds are held in a collective account, never in any one person's personal account...",
+      "text": "Collective funds are held in a collective account, never in any one person's personal account, and I will not divert them into a personal account or turn them into a personal asset outside agreed-upon expenditures.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA22`.",
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA2",
+      "title": "6.EA2 — Stewardship & Responsibility: If I have a role issuing funds, I will not send funds to any non-approved source; all funds s...",
+      "text": "If I have a role issuing funds, I will not send funds to any non-approved source; all funds spent have an approved proposal or recorded full-team agreement behind them.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA3",
+      "title": "6.EA3 — Stewardship & Responsibility: I may share works publicly once they are approved for public sharing",
+      "text": "I may share works publicly once they are approved for public sharing. Works that must not be shared are clearly marked. If I'm unsure whether a work is approved for public sharing, I check in before I share it. This includes sharing with colleagues outside the ecosystem. If I don't follow this process, I may lose my access.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA5`; `6.EA6` and `6.EA11` retired as repeats.",
+      "plain_summary": "Emergent works are the things people create together inside an agreement field, often building on each other's original works. The ecosystem holds them together, so nobody owns them alone, and everyone in the field co-stewards them."
+    },
+    {
+      "code": "6.EA4",
+      "title": "6.EA4 — Stewardship & Responsibility: I understand that any ETHOS can lose its status if it becomes extractive and privatizes colle...",
+      "text": "I understand that any ETHOS can lose its status if it becomes extractive and privatizes collective property.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA7",
+      "title": "6.EA7 — Stewardship & Responsibility: Licensing agreements are made with Legal & Lawful and other global domains",
+      "text": "Licensing agreements are made with Legal & Lawful and other global domains. Whenever I take part in any contract or legal activity, I use only approved contracts, or I request a custom contract.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "There is major accountability attached to this, and major harm could result from making any kind of contract. Only certain people are licensed to make contracts anyway, so this may not apply to everyone. If you are in that kind of role, this is the standard."
+    },
+    {
+      "code": "6.EA8",
+      "title": "6.EA8 — Stewardship & Responsibility: As we move from ownership to stewardship, I will learn and embody effective stewardship pract...",
+      "text": "As we move from ownership to stewardship, I will learn and embody effective stewardship practices.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "A steward takes care of something without owning it. Effective stewardship means looking after what's shared so it lasts: keeping it in good shape, using it well instead of letting it sit, never selling it off for personal gain, and handing it on in as good a state as you found it, or better."
+    },
+    {
+      "code": "6.EA10",
+      "title": "6.EA10 — Stewardship & Responsibility: When I open my original works to the ETHOS, I use a standard ETHOS-accepted license",
+      "text": "When I open my original works to the ETHOS, I use a standard ETHOS-accepted license. What others build on them becomes emergent works, co-stewarded by everyone in the agreement field.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Licensing is reserved for IP. The accepted licenses are listed in the Approved Licenses list (New Paradigm Economies)."
+    },
+    {
+      "code": "6.EA13",
+      "title": "6.EA13 — Stewardship & Responsibility: I don't handle resource situations alone",
+      "text": "I don't handle resource situations alone. When possible, I first go to the resource gatherers in Commons, Treasury & Resources for price points, such as availability, price, quality, and what can be produced in the ecosystem, as well as for know-how and any agreements already in place.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA14`.",
+      "plain_summary": "Ask the resource gatherers, a sub-team of Commons, Treasury & Resources."
+    },
+    {
+      "code": "6.EA15",
+      "title": "6.EA15 — Stewardship & Responsibility: Should the ETHOS dissolve, its emergent works are absorbed into the ecosystem, freed of the d...",
+      "text": "Should the ETHOS dissolve, its emergent works are absorbed into the ecosystem, freed of the dissolved ETHOS's specific agreements.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA16",
+      "title": "6.EA16 — Stewardship & Responsibility: When a team needs something another ETHOS provides, it asks them first, unless there is somet...",
+      "text": "When a team needs something another ETHOS provides, it asks them first, unless there is something specifically wrong with what they offer. Between ETHOS, everything is provided at cost.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "We're building ecosystems together, and this benefits all of us. It's part of why ETHOS can form whole living systems when they come together: there's no competition between us, and it's a start toward a mutual aid network where we help each other."
+    },
+    {
+      "code": "6.EA17",
+      "title": "6.EA17 — Stewardship & Responsibility: I understand and agree that an ETHOS stands on its own and lives on even if all its people ch...",
+      "text": "I understand and agree that an ETHOS stands on its own and lives on even if all its people change, and that the GenPlan carries its vision and purpose no matter who fills the roles.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "The OmniOne ecosystem automatically fills the gaps when a group falls behind or does not have enough resources or people in its roles, and the coordination team (System Overview & Coordination) handles that."
+    },
+    {
+      "code": "6.EA18",
+      "title": "6.EA18 — Stewardship & Responsibility: My role has a scope and accountabilities, and I stay inside them",
+      "text": "My role has a scope and accountabilities, and I stay inside them. Most roles include many accountabilities, and if I cannot fulfill mine I can seek help at any time. To take on something outside my role, or when something my work depends on is not arriving, I go through the proper process to change that role's scope, mine or someone else's. If I do not meet my accountabilities I may lose the role, and accountabilities can be added to a role as the work needs them.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA19`.",
+      "plain_summary": "Every role has a scope and accountabilities. If you have too much on your plate, ask for help, and consider changing the role: narrow its scope, or pass some accountabilities to others so the work gets reorganized. This is a living system that can move things like this, so it's not a problem, and any issue should be resolved right away. When it can't be, the coordination circle helps."
+    },
+    {
+      "code": "6.EA20",
+      "title": "6.EA20 — Stewardship & Responsibility: When we create works together with an outside organization, we make a specific written agreem...",
+      "text": "When we create works together with an outside organization, we make a specific written agreement for those shared works, in line with the EcoPlan and how we steward.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "This hasn't come up yet and will probably be rare. When it does, the agreement has to be very open and never end in a lawsuit: the least ownership possible, open access for sure, close to open source, with both sides holding a license, and it has to protect us."
+    },
+    {
+      "code": "6.EA23",
+      "title": "6.EA23 — Stewardship & Responsibility: No person holds an ownership stake or equity in what the ETHOS stewards, and no one holds dec...",
+      "text": "No person holds an ownership stake or equity in what the ETHOS stewards, and no one holds decision rights as a result of money they contributed or lent. Funders receive repayment terms only, never a vote, veto, or seat.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA24`.",
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA25",
+      "title": "6.EA25 — Stewardship & Responsibility: Everything brought into our ETHOS comes in by licence or by gift, carries no ownership claim...",
+      "text": "Everything brought into our ETHOS comes in by licence or by gift, carries no ownership claim inside the ETHOS, and stays available to the ETHOS permanently, even if the ETHOS dissolves.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `6.EA27`.",
+      "plain_summary": null
+    },
+    {
+      "code": "6.EA26",
+      "title": "6.EA26 — Stewardship & Responsibility: Before we begin operating, our ETHOS names in writing which certified ETHOS or ecosystem inhe...",
+      "text": "Before we begin operating, our ETHOS names in writing which certified ETHOS or ecosystem inherits its commons assets and its emergent works if it dissolves. If we name none, they go to the current default ETHOS.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "Today the default ETHOS is OmniOne."
+    },
+    {
+      "code": "6.EA28",
+      "title": "6.EA28 — Stewardship & Responsibility: Inside an ETHOS nobody stands above or below anyone else",
+      "text": "Inside an ETHOS nobody stands above or below anyone else. I hold a scoped role in a whole system; I have no automatic claim to it, and it can pass to someone else as the work shifts.",
+      "cluster": 6,
+      "cluster_name": "Stewardship & Responsibility",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "was `2.EA9`, absorbing the former `6.EA9`; moved here 2026-11-16, Josh.",
+      "plain_summary": "A scoped role has a boundary: the work it covers and where it stops. Every role has its own scope, and together they coordinate to make up the whole."
+    },
+    {
+      "code": "7.UA1",
+      "title": "7.UA1 — Learning, Adaptability & Evolution: The Universal agreements are stewarded together by every ETHOS and every ecosystem",
+      "text": "The Universal agreements are stewarded together by every ETHOS and every ecosystem. Every year on January 2nd we host an open call where everyone can review them together, and anyone can suggest a change at any time.",
+      "cluster": 7,
+      "cluster_name": "Learning, Adaptability & Evolution",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "was `7.EA6`; moved to the Universal layer 2026-11-16, Josh.",
+      "plain_summary": "A change takes the consensus of everyone involved. Everyone is part of this field, so the yearly call is an important one to show up to."
+    },
+    {
+      "code": "7.EA1",
+      "title": "7.EA1 — Learning, Adaptability & Evolution: I remain coachable, willing to try new things, open, saying \"Yes, and…\" when appropriate, and...",
+      "text": "I remain coachable, willing to try new things, open, saying \"Yes, and…\" when appropriate, and learning from those with more knowledge, to support flow in the system.",
+      "cluster": 7,
+      "cluster_name": "Learning, Adaptability & Evolution",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "7.EA2",
+      "title": "7.EA2 — Learning, Adaptability & Evolution: I may use the ACT process to petition to form a new ETHOS for new intentions or to modify the...",
+      "text": "I may use the ACT process to petition to form a new ETHOS for new intentions or to modify the current ETHOS's goals.",
+      "cluster": 7,
+      "cluster_name": "Learning, Adaptability & Evolution",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "7.EA3",
+      "title": "7.EA3 — Learning, Adaptability & Evolution: If my ideas don't fit our GenPlan or its scope, rather than bend the GenPlan I consider start...",
+      "text": "If my ideas don't fit our GenPlan or its scope, rather than bend the GenPlan I consider starting a new ETHOS for that vision, either a sub-division of ours or an entirely new one, choosing what works best for everyone involved.",
+      "cluster": 7,
+      "cluster_name": "Learning, Adaptability & Evolution",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-11-16: absorbs the former `7.EA4`; a merge keeps the higher status.",
+      "plain_summary": null
+    },
+    {
+      "code": "7.EA5",
+      "title": "7.EA5 — Learning, Adaptability & Evolution: I am in alignment with the vision and mission of each GenPlan or EcoPlan I join, and head tow...",
+      "text": "I am in alignment with the vision and mission of each GenPlan or EcoPlan I join, and head toward it; if I come out of alignment, I will immediately speak with a coach.",
+      "cluster": 7,
+      "cluster_name": "Learning, Adaptability & Evolution",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "flagged for NEOS/OmniOne review: references EcoPlan and coach role.",
+      "plain_summary": null
+    },
+    {
+      "code": "8.UA1",
+      "title": "8.UA1 — Belonging, Dignity & Participation: I will honor myself and others by asking questions and seeking understanding instead of getti...",
+      "text": "I will honor myself and others by asking questions and seeking understanding instead of getting upset or making assumptions/judgments.",
+      "cluster": 8,
+      "cluster_name": "Belonging, Dignity & Participation",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "8.UA2",
+      "title": "8.UA2 — Belonging, Dignity & Participation: I will speak supportively of others (especially when about others), whether or not present",
+      "text": "I will speak supportively of others (especially when about others), whether or not present. (Is it helpful? Is it relevant? Is it kind?)",
+      "cluster": 8,
+      "cluster_name": "Belonging, Dignity & Participation",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "8.EA2",
+      "title": "8.EA2 — Belonging, Dignity & Participation: Holding a status or a role inside our ETHOS gives me no rights under external employment law,...",
+      "text": "Holding a status or a role inside our ETHOS gives me no rights under external employment law, unless a work contract with the ETHOS provides them.",
+      "cluster": 8,
+      "cluster_name": "Belonging, Dignity & Participation",
+      "layer": "ethos",
+      "field": "level2",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "8.EA4",
+      "title": "8.EA4 — Belonging, Dignity & Participation: These are people I intend to build, work, and share an economy with for the long term",
+      "text": "These are people I intend to build, work, and share an economy with for the long term. When something goes wrong between us, I use our repair processes rather than walking away from the person.",
+      "cluster": 8,
+      "cluster_name": "Belonging, Dignity & Participation",
+      "layer": "ethos",
+      "field": "omnione",
+      "ethos_critical": false,
+      "tags": [
+        "[OmniOne-specific]"
+      ],
+      "canon_note": null,
+      "plain_summary": "As we create a new world together, we'll meet real roadblocks and even opposition. We're all aligned to the same mission, the same values and the same agreements. So when we get caught on a detail, we broaden our view to the big picture where we already agree, come back together, and do what it takes to see it through."
+    },
+    {
+      "code": "8.EA5",
+      "title": "8.EA5 — Belonging, Dignity & Participation: Our ETHOS uses the Solutionary Culture process as its way of handling conflict, and every per...",
+      "text": "Our ETHOS uses the Solutionary Culture process as its way of handling conflict, and every person is oriented in it before they begin contributing. When I have an unresolved upset with someone, I take it through that process, beginning with that person directly.",
+      "cluster": 8,
+      "cluster_name": "Belonging, Dignity & Participation",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": "merged 2026-10-17: absorbs the former `8.EA3`.",
+      "plain_summary": "See [Solutionary Culture]."
+    },
+    {
+      "code": "9.UA1",
+      "title": "9.UA1 — Life, Health & Regeneration: If I feel off-balance, I will re-center",
+      "text": "If I feel off-balance, I will re-center. I am solely responsible for my self-care and will not blame others for my needs being met or the status of my health.",
+      "cluster": 9,
+      "cluster_name": "Life, Health & Regeneration",
+      "layer": "universal",
+      "field": "universal",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": null
+    },
+    {
+      "code": "9.EA1",
+      "title": "9.EA1 — Life, Health & Regeneration: If my ETHOS is forming or lacks sufficient income, I will honor my needs first and contribute...",
+      "text": "If my ETHOS is forming or lacks sufficient income, I will honor my needs first and contribute what I can give without causing harm to myself.",
+      "cluster": 9,
+      "cluster_name": "Life, Health & Regeneration",
+      "layer": "ethos",
+      "field": "level1",
+      "ethos_critical": true,
+      "tags": [
+        "[ETHOS-required]"
+      ],
+      "canon_note": null,
+      "plain_summary": "While an ETHOS has no resources to reciprocate yet, contribute only what you can honor."
+    }
+  ],
+  "ethos_teams": [
+    {
+      "slug": "alignment-education",
+      "name": "Alignment & Education",
+      "layer": 1,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Reflecting the system truly, with as little distortion as possible, so every person can find their people, learn how it works and see where they stand.",
+      "description": "Layer 1, built first. Needs nothing underneath it.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Finding your people and getting in: alignment, matching and a shared worldview",
+          "requirement": "",
+          "status": "built",
+          "ref": "#18 C",
+          "key": "alignment-education--finding-your-people-and-getting-in-alignment-matching-and-a-shared-worldview"
+        },
+        {
+          "name": "Learning how the system works: training and onboarding",
+          "requirement": "",
+          "status": "built",
+          "ref": "#18 J",
+          "key": "alignment-education--learning-how-the-system-works-training-and-onboarding"
+        },
+        {
+          "name": "Helping a person understand where they are",
+          "requirement": "",
+          "status": "building",
+          "ref": "#9",
+          "key": "alignment-education--helping-a-person-understand-where-they-are"
+        },
+        {
+          "name": "Preparing for the shift, inner and practical",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "C",
+          "key": "alignment-education--preparing-for-the-shift-inner-and-practical"
+        }
+      ],
+      "default_charter_title": "Alignment & Education — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Reflecting the system truly, with as little distortion as possible, so every person can find their people, learn how it works and see where they stand.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "decisions-agreements",
+      "name": "Decisions & Agreements",
+      "layer": 2,
+      "is_global": true,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Holding the field for deciding together: our agreements, the record of what we hold true, and the way we plan and organize as a collective.",
+      "description": "Layer 2. Needs Alignment & Education.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Deciding together",
+          "requirement": "",
+          "status": "built",
+          "ref": "#4 C",
+          "key": "decisions-agreements--deciding-together"
+        },
+        {
+          "name": "The agreements and agreement fields, and the record of what we hold true",
+          "requirement": "",
+          "status": "built",
+          "ref": "#8 J",
+          "key": "decisions-agreements--the-agreements-and-agreement-fields-and-the-record-of-what-we-hold-true"
+        },
+        {
+          "name": "How the organization runs, and the place it runs",
+          "requirement": "",
+          "status": "built",
+          "ref": "#1 C",
+          "key": "decisions-agreements--how-the-organization-runs-and-the-place-it-runs"
+        },
+        {
+          "name": "Planning together: moving from the solo hero's journey to the collective, through agreements",
+          "requirement": "",
+          "status": "built",
+          "ref": "#1 #8 J",
+          "key": "decisions-agreements--planning-together-moving-from-the-solo-hero-s-journey-to-the-collective-through-agreements"
+        },
+        {
+          "name": "Organizing: roles, teams and who holds what",
+          "requirement": "",
+          "status": "building",
+          "ref": "#3 #10 J",
+          "key": "decisions-agreements--organizing-roles-teams-and-who-holds-what"
+        }
+      ],
+      "default_charter_title": "Decisions & Agreements — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Holding the field for deciding together: our agreements, the record of what we hold true, and the way we plan and organize as a collective.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "working-together",
+      "name": "Working Together",
+      "layer": 3,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "own",
+      "mission": "Opening the field where organizations work together across ecosystems, matched, linked, and growing by splitting into groups that stay connected.",
+      "description": "Layer 3. Needs Decisions & Agreements.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Consortiums and interoperability: organisations working together, matched through BEAM",
+          "requirement": "",
+          "status": "building",
+          "ref": "#16 J",
+          "key": "working-together--consortiums-and-interoperability-organisations-working-together-matched-through-beam"
+        },
+        {
+          "name": "The 144 organisations",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#16 J",
+          "key": "working-together--the-144-organisations"
+        },
+        {
+          "name": "Growing by splitting, not swelling: a group that gets too big becomes two that stay linked",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#16 #5",
+          "key": "working-together--growing-by-splitting-not-swelling-a-group-that-gets-too-big-becomes-two-that-stay-linked"
+        },
+        {
+          "name": "Leaving well, and handing a role on",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#2 #10",
+          "key": "working-together--leaving-well-and-handing-a-role-on"
+        }
+      ],
+      "default_charter_title": "Working Together — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Opening the field where organizations work together across ecosystems, matched, linked, and growing by splitting into groups that stay connected.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "Our standard way of operating\n\nThis is our standard way of operating in the new paradigm. It is a good starting base that works for most situations, and it can be modified and changed during ecosystem onboarding. Every situation is different, so we craft the specifics together on the ecosystem onboarding call.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.\n\nOur team's choice: basic needs first, then growth.\nBeyond basic needs, what we earn goes to growing our work: the next steps and running costs in this GenPlan, and building assets we can all access, so our capacity grows toward our own economy, with access to everything we need just by being part of the system. Agreed through our decision process, until we clear our Stage One.\n\nTo fill in with our team:\n- What basic needs cover for us: [housing / food / health / other]\n- Who counts as contributing: [default about 20 hours a week]",
+          "choice_key": "FUNDS_COLLAB_BASIC_NEEDS",
+          "choice_letter": "A"
+        },
+        "marketing_and_sharing": {
+          "output_text": "We coordinate all sharing through a clear process. Everything external goes out with team agreement.",
+          "choice_key": "MARKETING_COLLAB_COORDINATED",
+          "choice_letter": "C"
+        }
+      }
+    },
+    {
+      "slug": "memory-health",
+      "name": "Records & Systems Health",
+      "layer": 3,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Keeping the ecosystem's memory and health: remembering what happened in more than one place, checking that the system and its teams still work, and stopping one failure from spreading.",
+      "description": "Layer 3. Needs Decisions & Agreements.",
+      "legacy_names": [
+        "Memory & Health"
+      ],
+      "solutions": [
+        {
+          "name": "Remembering what happened, kept in more than one place",
+          "requirement": "",
+          "status": "building",
+          "ref": "#6 C",
+          "key": "memory-health--remembering-what-happened-kept-in-more-than-one-place"
+        },
+        {
+          "name": "Looking at a group and saying how it is doing",
+          "requirement": "",
+          "status": "built",
+          "ref": "the 21-point check itself",
+          "key": "memory-health--looking-at-a-group-and-saying-how-it-is-doing"
+        },
+        {
+          "name": "Checking that it still works, for the system and for teams",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#19 #20 C",
+          "key": "memory-health--checking-that-it-still-works-for-the-system-and-for-teams"
+        },
+        {
+          "name": "Stopping one failure spreading",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#5",
+          "key": "memory-health--stopping-one-failure-spreading"
+        }
+      ],
+      "default_charter_title": "Records & Systems Health — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Keeping the ecosystem's memory and health: remembering what happened in more than one place, checking that the system and its teams still work, and stopping one failure from spreading.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "identity-safety",
+      "name": "Identity & Safety",
+      "layer": 3,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Keeping every person, their data, their identity and our shared money safe, in a way that reflects our values, globally and locally.",
+      "description": "Layer 3. Needs Decisions & Agreements.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Who you are, and what you are allowed to do",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#3",
+          "key": "identity-safety--who-you-are-and-what-you-are-allowed-to-do"
+        },
+        {
+          "name": "Keeping it safe: data, identity and money",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#15",
+          "key": "identity-safety--keeping-it-safe-data-identity-and-money"
+        }
+      ],
+      "default_charter_title": "Identity & Safety — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Keeping every person, their data, their identity and our shared money safe, in a way that reflects our values, globally and locally.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "legal-lawful",
+      "name": "Legal & Lawful",
+      "layer": 3,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Giving every entity one base operating agreement to point at, with a starter for each legal form, carried out the way the whole collective wants, globally and locally.",
+      "description": "Layer 3. Needs Decisions & Agreements.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Federated legal structuring: one base operating agreement every entity points at, with a starter for each legal form",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#13 J",
+          "key": "legal-lawful--federated-legal-structuring-one-base-operating-agreement-every-entity-points-at-with-a-starter-for-each-legal-form"
+        }
+      ],
+      "default_charter_title": "Legal & Lawful — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Giving every entity one base operating agreement to point at, with a starter for each legal form, carried out the way the whole collective wants, globally and locally.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "culture-repair",
+      "name": "Culture & Repair",
+      "layer": 4,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Stewarding one living culture across all our groups: open care spaces, difference kept safe, conflict repaired, and help when a group gets stuck.",
+      "description": "Layer 4. Needs Working Together, Records & Systems Health.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Culture Code: one culture and coherence across all the groups, and help when a group gets stuck",
+          "requirement": "",
+          "status": "building",
+          "ref": "#14 #12 J",
+          "key": "culture-repair--culture-code-one-culture-and-coherence-across-all-the-groups-and-help-when-a-group-gets-stuck"
+        },
+        {
+          "name": "Open care spaces: somewhere to be honest and vulnerable and get help, with no bureaucracy",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#9 #12 J",
+          "key": "culture-repair--open-care-spaces-somewhere-to-be-honest-and-vulnerable-and-get-help-with-no-bureaucracy"
+        },
+        {
+          "name": "Keeping difference safe, and passing the culture on",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#14",
+          "key": "culture-repair--keeping-difference-safe-and-passing-the-culture-on"
+        },
+        {
+          "name": "Repairing conflict",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#12",
+          "key": "culture-repair--repairing-conflict"
+        }
+      ],
+      "default_charter_title": "Culture & Repair — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Stewarding one living culture across all our groups: open care spaces, difference kept safe, conflict repaired, and help when a group gets stuck.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "system-overview-coordination",
+      "name": "System Overview & Coordination",
+      "layer": 4,
+      "is_global": true,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Watching over the whole system as it grows, coordinating circles and nodes so many communities act as one, with roles reviewed and handed back on schedule.",
+      "description": "Layer 4. Needs Working Together, Records & Systems Health, Identity & Safety.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "People who watch over the whole system as it grows",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#9 #19 J",
+          "key": "system-overview-coordination--people-who-watch-over-the-whole-system-as-it-grows"
+        },
+        {
+          "name": "Coordination between circles and nodes: one layer many communities act through as one",
+          "requirement": "",
+          "status": "building",
+          "ref": "#16 C J",
+          "key": "system-overview-coordination--coordination-between-circles-and-nodes-one-layer-many-communities-act-through-as-one"
+        },
+        {
+          "name": "Authority that cannot creep: roles reviewed and handed back on schedule",
+          "requirement": "",
+          "status": "building",
+          "ref": "#3",
+          "key": "system-overview-coordination--authority-that-cannot-creep-roles-reviewed-and-handed-back-on-schedule"
+        }
+      ],
+      "default_charter_title": "System Overview & Coordination — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Watching over the whole system as it grows, coordinating circles and nodes so many communities act as one, with roles reviewed and handed back on schedule.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "commons-treasury-resources",
+      "name": "Commons, Treasury & Resources",
+      "layer": 4,
+      "is_global": true,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Holding the commons for everyone: money that buys no control, land stewarded and never owned, and resources gathered, mapped and shared at cost.",
+      "description": "Layer 4. Needs Identity & Safety, Legal & Lawful.",
+      "legacy_names": [
+        "commons-treasury",
+        "commons-resources",
+        "Commons & Treasury",
+        "Commons & Resources"
+      ],
+      "solutions": [
+        {
+          "name": "Money buys no control",
+          "requirement": "",
+          "status": "built",
+          "ref": "#7 C",
+          "key": "commons-treasury-resources--money-buys-no-control"
+        },
+        {
+          "name": "Collective commons held by multi-signature",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#7 #15 #17 J",
+          "key": "commons-treasury-resources--collective-commons-held-by-multi-signature"
+        },
+        {
+          "name": "Land held and stewarded, not owned",
+          "requirement": "",
+          "status": "built",
+          "ref": "#17 C",
+          "key": "commons-treasury-resources--land-held-and-stewarded-not-owned"
+        },
+        {
+          "name": "A way to share resources",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#17 J",
+          "key": "commons-treasury-resources--a-way-to-share-resources"
+        },
+        {
+          "name": "Resource Gatherers, getting what the group needs at cost",
+          "requirement": "",
+          "status": "built",
+          "ref": "#11",
+          "key": "commons-treasury-resources--resource-gatherers-getting-what-the-group-needs-at-cost"
+        },
+        {
+          "name": "Mapping the world's resources, and the people",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#17 #6 J",
+          "key": "commons-treasury-resources--mapping-the-world-s-resources-and-the-people"
+        },
+        {
+          "name": "Resource Campaign: bringing money in and turning it into resources, once a group is organized enough to hold it",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#11 J",
+          "key": "commons-treasury-resources--resource-campaign-bringing-money-in-and-turning-it-into-resources-once-a-group-is-organized-enough-to-hold-it"
+        },
+        {
+          "name": "A register of places and shared things",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#17",
+          "key": "commons-treasury-resources--a-register-of-places-and-shared-things"
+        }
+      ],
+      "default_charter_title": "Commons, Treasury & Resources — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Holding the commons for everyone: money that buys no control, land stewarded and never owned, and resources gathered, mapped and shared at cost.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "gathering-allies",
+      "name": "Gathering Allies",
+      "layer": 5,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "own",
+      "mission": "Bringing in the allies the collective chooses: outreach and advocacy, towns bringing the principles in, a better measure than GDP, and hard questions answered openly.",
+      "description": "Layer 5. Needs Culture & Repair, Working Together, Legal & Lawful.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Outreach, advocacy and PR",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "J",
+          "key": "gathering-allies--outreach-advocacy-and-pr"
+        },
+        {
+          "name": "One Small Town: a town brings the principles in",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#13 J",
+          "key": "gathering-allies--one-small-town-a-town-brings-the-principles-in"
+        },
+        {
+          "name": "A better measure than GDP, carried with One Small Town",
+          "requirement": "",
+          "status": "built",
+          "ref": "C J",
+          "key": "gathering-allies--a-better-measure-than-gdp-carried-with-one-small-town"
+        },
+        {
+          "name": "Working with systems outside ours",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#16",
+          "key": "gathering-allies--working-with-systems-outside-ours"
+        },
+        {
+          "name": "Answering the hard questions openly, so the work is not mistaken for a cult or a scheme",
+          "requirement": "",
+          "status": "built",
+          "ref": "#14",
+          "key": "gathering-allies--answering-the-hard-questions-openly-so-the-work-is-not-mistaken-for-a-cult-or-a-scheme"
+        }
+      ],
+      "default_charter_title": "Gathering Allies — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Bringing in the allies the collective chooses: outreach and advocacy, towns bringing the principles in, a better measure than GDP, and hard questions answered openly.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "Our standard way of operating\n\nThis is our standard way of operating in the new paradigm. It is a good starting base that works for most situations, and it can be modified and changed during ecosystem onboarding. Every situation is different, so we craft the specifics together on the ecosystem onboarding call.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.\n\nOur team's choice: basic needs first, then growth.\nBeyond basic needs, what we earn goes to growing our work: the next steps and running costs in this GenPlan, and building assets we can all access, so our capacity grows toward our own economy, with access to everything we need just by being part of the system. Agreed through our decision process, until we clear our Stage One.\n\nTo fill in with our team:\n- What basic needs cover for us: [housing / food / health / other]\n- Who counts as contributing: [default about 20 hours a week]",
+          "choice_key": "FUNDS_COLLAB_BASIC_NEEDS",
+          "choice_letter": "A"
+        },
+        "marketing_and_sharing": {
+          "output_text": "We coordinate all sharing through a clear process. Everything external goes out with team agreement.",
+          "choice_key": "MARKETING_COLLAB_COORDINATED",
+          "choice_letter": "C"
+        }
+      }
+    },
+    {
+      "slug": "new-economies",
+      "name": "New Economies",
+      "layer": 5,
+      "is_global": true,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "service",
+      "mission": "Moving value without extraction: starting economies together, making the numbers real and fair, and activating them within the ecosystem and beyond it.",
+      "description": "Layer 5. Needs Commons, Treasury & Resources, Records & Systems Health.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "How value moves without extraction",
+          "requirement": "",
+          "status": "built",
+          "ref": "#21 C",
+          "key": "new-economies--how-value-moves-without-extraction"
+        },
+        {
+          "name": "Starting an economy together: one project, many businesses in one pool, a gifted start, land-rich and cash-poor, partnering with a place, a percent circle",
+          "requirement": "",
+          "status": "building",
+          "ref": "#11 J",
+          "key": "new-economies--starting-an-economy-together-one-project-many-businesses-in-one-pool-a-gifted-start-land-rich-and-cash-poor-partnering-with-a-place"
+        },
+        {
+          "name": "Making the numbers real and fair, and activating an economy",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "#11 J",
+          "key": "new-economies--making-the-numbers-real-and-fair-and-activating-an-economy"
+        }
+      ],
+      "default_charter_title": "New Economies — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Moving value without extraction: starting economies together, making the numbers real and fair, and activating them within the ecosystem and beyond it.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "living-centers",
+      "name": "Living Centers",
+      "layer": 6,
+      "is_global": false,
+      "is_sub_team": false,
+      "parent_slug": null,
+      "kind": "own",
+      "mission": "Growing living centers, from Synergy Hubs to a network of people doing this together from home, each shaped by the people who live it.",
+      "description": "Layer 6. Needs New Economies, Commons, Treasury & Resources, Culture & Repair.",
+      "legacy_names": [],
+      "solutions": [
+        {
+          "name": "Synergy Hubs and other living centers, including test centers and centers inside an existing company",
+          "requirement": "",
+          "status": "building",
+          "ref": "#17 J C",
+          "key": "living-centers--synergy-hubs-and-other-living-centers-including-test-centers-and-centers-inside-an-existing-company"
+        },
+        {
+          "name": "Synergy Hub Network: people doing this together from home",
+          "requirement": "",
+          "status": "to_build",
+          "ref": "J",
+          "key": "living-centers--synergy-hub-network-people-doing-this-together-from-home"
+        }
+      ],
+      "default_charter_title": "Living Centers — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Growing living centers, from Synergy Hubs to a network of people doing this together from home, each shaped by the people who live it.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "Our standard way of operating\n\nThis is our standard way of operating in the new paradigm. It is a good starting base that works for most situations, and it can be modified and changed during ecosystem onboarding. Every situation is different, so we craft the specifics together on the ecosystem onboarding call.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.\n\nOur team's choice: basic needs first, then growth.\nBeyond basic needs, what we earn goes to growing our work: the next steps and running costs in this GenPlan, and building assets we can all access, so our capacity grows toward our own economy, with access to everything we need just by being part of the system. Agreed through our decision process, until we clear our Stage One.\n\nTo fill in with our team:\n- What basic needs cover for us: [housing / food / health / other]\n- Who counts as contributing: [default about 20 hours a week]",
+          "choice_key": "FUNDS_COLLAB_BASIC_NEEDS",
+          "choice_letter": "A"
+        },
+        "marketing_and_sharing": {
+          "output_text": "We share intentionally at the right moment. Work gets shared when it's ready. We check in as a team before anything goes out.",
+          "choice_key": "MARKETING_COLLAB_INTENTIONAL",
+          "choice_letter": "B"
+        }
+      }
+    },
+    {
+      "slug": "marketing-content",
+      "name": "Marketing & Content",
+      "layer": 4,
+      "is_global": false,
+      "is_sub_team": true,
+      "parent_slug": "system-overview-coordination",
+      "kind": "service",
+      "mission": "Telling what the ecosystem is and does, truly and clearly, so the people it is for can find it, understand it and step in.",
+      "description": "Sub-team of System Overview & Coordination. Telling what the ecosystem is and does, truly and clearly, so the people it is for can find it, understand it and step in.",
+      "legacy_names": [],
+      "solutions": [],
+      "default_charter_title": "Marketing & Content — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Telling what the ecosystem is and does, truly and clearly, so the people it is for can find it, understand it and step in.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    },
+    {
+      "slug": "tech-development",
+      "name": "Tech Development",
+      "layer": 4,
+      "is_global": false,
+      "is_sub_team": true,
+      "parent_slug": "system-overview-coordination",
+      "kind": "service",
+      "mission": "Building and looking after the tools the ecosystem runs on, so every team has what it needs and it keeps working.",
+      "description": "Sub-team of System Overview & Coordination. Building and looking after the tools the ecosystem runs on, so every team has what it needs and it keeps working.",
+      "legacy_names": [],
+      "solutions": [],
+      "default_charter_title": "Tech Development — Official Circle Charter",
+      "default_charter_sections": {
+        "_standard": "standard_v1",
+        "vision_mission": {
+          "global_vision": "An Omni-Beneficial world in which everyone wants to be a part of.",
+          "output_text": "Building and looking after the tools the ecosystem runs on, so every team has what it needs and it keeps working.",
+          "choice_key": null
+        },
+        "values_and_principles": {
+          "output_text": "Integrity & Honor, Consent, Agency & Freedom, Fairness, Equity & Reciprocity, Transparency & Truth, Collaboration & Collective Intelligence, Stewardship & Responsibility, Learning, Adaptability & Evolution, Belonging, Dignity & Participation, Life, Health & Regeneration",
+          "choice_key": null
+        },
+        "scope": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "agreement_fields": {
+          "output_text": "Gently and privately first. If it continues, we bring it to the team. We exhaust every option before anything changes.",
+          "choice_key": "AGREEMENTS_ACCOUNTABILITY_A",
+          "choice_letter": "A"
+        },
+        "roles_and_teams": {
+          "output_text": "First we use the appropriate process: 1-on-1, then coaching, then everyone involved, with every step taken before any team decision is made.",
+          "choice_key": "ROLES_PROCESS_ONLY",
+          "choice_letter": "A"
+        },
+        "next_steps": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "coherency_with_collective": {
+          "output_text": "Filled with team during ecosystem onboarding",
+          "choice_key": null
+        },
+        "funds_and_distribution": {
+          "output_text": "We are a service ETHOS: we serve the whole ecosystem. We are part of the ecosystem's flow from the start, with our basic needs met from what moves through the ecosystem, and our funds follow the ecosystem's default.\n\nHow value flows here (the Fountain Model, OmniOne's model, set out in the EcoPlan under Resources):\nEvery ETHOS feeds back into the ecosystem, and the ecosystem distributes to where it is needed, like blood through the veins: every organ is fed, and some need more than others.\n- Basic needs come first, at the same rate for everyone contributing. They are set by what the ecosystem can provide at the time, and they rise as it earns.\n- A growing ETHOS keeps up to 100% of what it earns after basic needs until it clears its Stage One: it reaches a monetizable state, or a co-creator who came in with a product is made whole. We set out our Stage One with the ecosystem when we join.\n- Once Stage One is cleared, value flows throughout the ecosystem, to critical needs first and expansion second.\n- Basic needs cover part-time, about 20 hours a week, and the rest of your time is yours. Going above and beyond can earn cash, commission, bonus access and more, depending on the structure you work in.\n- Ecosystem products we give as a service, such as retreats and workshops, use the 40-30-30 model (each one teach one): 40% to the people running it, shared among them, 30% to their ETHOS and 30% to the ecosystem. They can bring others in and teach them to run it.\n- Money does not buy control: no equity, no decision rights from money given or lent, shared money in shared accounts, and every amount in and out recorded where our members can see it. Lenders are repaid, and donations are welcome.",
+          "choice_key": "FUNDS_SERVICE_ETHOS"
+        },
+        "marketing_and_sharing": {
+          "output_text": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree.",
+          "choice_key": "MARKETING_SERVICE_ETHOS"
+        }
+      }
+    }
+  ],
+  "choice_titles": {
+    "AGREEMENTS_ACCOUNTABILITY_A": "Gently and privately first",
+    "AGREEMENTS_ACCOUNTABILITY_B": "Together and openly from the start",
+    "AGREEMENTS_ACCOUNTABILITY_C": "Space and trust first",
+    "IP_OPEN_STEWARDSHIP": "Open Stewardship",
+    "IP_COLLECTIVE_ACCESS": "Collective Access",
+    "IP_ORIGINAL_WORKS": "Original Works + Collective Builds",
+    "FUNDS_COLLAB_BASIC_NEEDS": "Basic needs first, then growth",
+    "FUNDS_COLLAB_HOURS": "Contribution Hours",
+    "FUNDS_COLLAB_BOUNTIES": "Milestone Bounties",
+    "FUNDS_COLLAB_TBD": "To decide once the team forms",
+    "ROLES_PROCESS_ONLY": "Full Resolution Process",
+    "ROLES_CONSENSUS_MINUS_ONE": "Full Process + Consensus Minus One",
+    "ROLES_CONSENSUS_MINUS_TWO": "Full Process + Consensus Minus Two",
+    "ROLES_TBD": "To decide once the team forms",
+    "MARKETING_COLLAB_TRANSPARENT": "Transparent by Default",
+    "MARKETING_COLLAB_INTENTIONAL": "Intentional Timing",
+    "MARKETING_COLLAB_COORDINATED": "Coordinated Process",
+    "MARKETING_COLLAB_TBD": "To decide once the team forms",
+    "FUNDS_SERVICE_ETHOS": "We serve the whole ecosystem",
+    "MARKETING_SERVICE_ETHOS": "Service ETHOS: marketing and sharing"
+  },
+  "choice_summaries": {
+    "DECISIONS_ACT_V2": "We decide with ACT: write a proposal, take advice from the people it affects, then everyone affected responds.",
+    "AGREEMENTS_FULL": "The agreements you hold here and across the ecosystem, grouped by our shared values and open to change through ACT.",
+    "AGREEMENTS_ACCOUNTABILITY_A": "When an agreement is broken: gently and privately first, then together as a team.",
+    "AGREEMENTS_ACCOUNTABILITY_B": "When an agreement is broken: together and openly, as a team, from the start.",
+    "AGREEMENTS_ACCOUNTABILITY_C": "When an agreement is broken: space and trust first, then the team steps in together.",
+    "IP_OPEN_STEWARDSHIP": "What we make together is open to the world; each member's own work stays theirs and is shared when they choose.",
+    "IP_COLLECTIVE_ACCESS": "What we make is free to every member; sharing beyond the ecosystem is agreed by the team.",
+    "IP_ORIGINAL_WORKS": "Members keep their own works under a license they choose; what we build together belongs to everyone who built it.",
+    "FUNDS_COLLAB_BASIC_NEEDS": "Basic needs are covered first, then funds go to building the project; profit goes to the shared commons.",
+    "FUNDS_COLLAB_HOURS": "Basic needs are covered first, then contributors are paid by hours given; profit goes to the shared commons.",
+    "FUNDS_COLLAB_BOUNTIES": "Basic needs are covered first, then contributors are paid for agreed milestones; profit goes to the shared commons.",
+    "FUNDS_COLLAB_TBD": "Basic needs are covered first; how contributors are paid beyond that is set once the team forms.",
+    "FUNDS_SERVICE_ETHOS": "A service team funded from the shared ecosystem pool: basic needs first, profit back to the commons.",
+    "ROLES_PROCESS_ONLY": "New people join when the whole team agrees; a role changes only after a 1-on-1, coaching and mediation.",
+    "ROLES_CONSENSUS_MINUS_ONE": "New people join when the whole team agrees; after 1-on-1, coaching and mediation, a role change needs everyone but the person it concerns.",
+    "ROLES_CONSENSUS_MINUS_TWO": "New people join when the whole team agrees; after 1-on-1, coaching and mediation, a role change needs everyone but two.",
+    "ROLES_TBD": "New people join when the whole team agrees; how a role change is decided is set once the team forms.",
+    "MARKETING_COLLAB_TRANSPARENT": "We share openly as we go; anything held back is agreed as a team.",
+    "MARKETING_COLLAB_INTENTIONAL": "We share work when it is ready, after checking in as a team.",
+    "MARKETING_COLLAB_COORDINATED": "Everything we share outside is agreed by the team first.",
+    "MARKETING_COLLAB_TBD": "How we share is decided together once the team forms.",
+    "MARKETING_SERVICE_ETHOS": "Active builders speak for the ecosystem; internal plans are shared once the team and the ecosystem agree."
+  }
+}

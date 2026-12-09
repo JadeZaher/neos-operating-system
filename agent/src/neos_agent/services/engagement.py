@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from neos_agent.api.errors import ApiError
 from neos_agent.db.models import (
     Agreement, AuthSession, CircleMembership, Collaboration, Conversation, ConversationParticipant, Domain, Ecosystem,
-    Member, Proposal, SharesNeeds, Team, TeamMembership, User,
+    GovernanceEvent, GovernanceHealthAudit, Member, Proposal, QuizAssignment, SharesNeeds, Team, TeamMembership, User,
 )
 from neos_agent.db.models.engagement import (
     EngagementEvent, EngagementInboxItem, EngagementPreference, EngagementPushDevice,
@@ -26,7 +26,9 @@ FREQUENCIES = ("immediate", "daily", "weekly")
 FAMILIES = frozenset(("governance", "opportunities", "collaboration", "messages", "community"))
 SCOPE_MODELS = {"ecosystem": Ecosystem, "domain": Domain, "team": Team, "proposal": Proposal,
                 "agreement": Agreement, "share": SharesNeeds, "collaboration": Collaboration,
-                "conversation": Conversation}
+                "conversation": Conversation, "event": GovernanceEvent,
+                "audit": GovernanceHealthAudit, "quiz_assignment": QuizAssignment,
+                "member": Member}
 REASONS = {"community": "You belong to this community.", "follow": "You follow this community or item.",
            "direct": "You participate in this conversation."}
 
@@ -136,6 +138,25 @@ async def scope_record(session, user_id, kind, ident):
     elif kind == "ecosystem":
         if ident not in ecosystems or record.status != "active":
             raise ApiError(404, "Resource not found")
+    elif kind == "event":
+        if record.status == "cancelled":
+            raise ApiError(404, "Resource not found")
+        if not ecosystem_ids(record).intersection(ecosystems):
+            eco = await session.get(Ecosystem, record.ecosystem_id)
+            has_pending = await session.scalar(select(Member.id).where(
+                Member.user_id == user_id, Member.ecosystem_id == record.ecosystem_id,
+                Member.current_status == "pending_consent").limit(1))
+            if not (record.visibility == "public" and (has_pending or (eco and eco.visibility == "public"))):
+                raise ApiError(404, "Resource not found")
+    elif kind == "quiz_assignment":
+        if record.member_id not in own_ids:
+            target_member = await session.get(Member, record.member_id)
+            target_eco = record.ecosystem_id or (target_member.ecosystem_id if target_member else None)
+            if target_eco not in ecosystems:
+                raise ApiError(404, "Resource not found")
+    elif kind == "member":
+        if record.user_id != user_id and not ecosystem_ids(record).intersection(ecosystems):
+            raise ApiError(404, "Resource not found")
     elif not ecosystem_ids(record).intersection(ecosystems):
         raise ApiError(404, "Resource not found")
     if kind == "domain":
@@ -171,7 +192,11 @@ async def event_scopes(session, event):
         ecosystems.update((await session.scalars(select(Member.ecosystem_id).join(
             ConversationParticipant, ConversationParticipant.member_id == Member.id).where(
             ConversationParticipant.conversation_id == record.id, Member.current_status == "active"))).all())
-    domain_id = getattr(record, "domain_id", None) if event.source_kind == "share" else None
+    if event.source_kind == "quiz_assignment" and not ecosystems:
+        target_member = await session.get(Member, record.member_id)
+        if target_member and target_member.ecosystem_id:
+            ecosystems.add(target_member.ecosystem_id)
+    domain_id = getattr(record, "domain_id", None) if event.source_kind in ("share", "event") else None
     if domain_id:
         scopes.add(("domain", domain_id))
     # A producer can bind a real structured domain/team; never infer from human labels.
@@ -187,6 +212,13 @@ async def event_scopes(session, event):
 def source_label(kind, record):
     if kind == "conversation":
         return record.title or "Conversation"
+    if kind == "member":
+        return getattr(record, "display_name", None) or "Member"
+    if kind == "audit":
+        aid = getattr(record, "audit_id", None)
+        return f"Health audit {aid}" if aid else "Governance health audit"
+    if kind == "quiz_assignment":
+        return "Assigned quiz"
     return (getattr(record, "title", None) or getattr(record, "name", None)
             or getattr(record, "domain_id", None) or "Community update")
 
@@ -196,12 +228,18 @@ def source_url(kind, ident):
         return "/discover?post=" + str(ident)
     if kind == "conversation":
         return "/messaging?conversation=" + str(ident)
+    if kind == "event":
+        return "/calendar?event=" + str(ident)
+    if kind == "audit":
+        return "/safeguards"
+    if kind == "quiz_assignment":
+        return "/quizzes"
     if kind == "team":
         return "/teams"
     paths = {"ecosystem": "/ethos/", "domain": "/domains/", "team": "/teams/",
              "proposal": "/proposals/", "agreement": "/agreements/",
              "share": "/discover/shares-needs/", "collaboration": "/discover/collaborations/",
-             "conversation": "/messaging/"}
+             "conversation": "/messaging/", "member": "/members/"}
     return paths[kind] + str(ident)
 
 
@@ -474,14 +512,21 @@ async def scope_options(session, user_id, kind, query="", ident=None):
     label = getattr(model, "title", None)
     if label is None:
         label = getattr(model, "name", None)
+    if label is None:
+        label = getattr(model, "display_name", None)
+    if label is None:
+        label = getattr(model, "audit_id", None)
     statement = select(model).order_by(model.id)
     own = await active_members(session, user_id)
     own_ids, eco_ids = [row.id for row in own], [row.ecosystem_id for row in own]
     if kind == "ecosystem":
         statement = statement.where(model.id.in_(eco_ids))
-    elif kind in ("proposal", "agreement", "domain", "team"):
+    elif kind in ("proposal", "agreement", "domain", "team", "event", "audit", "member"):
         from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
-        statement = restrict_to_ecosystems(statement, model, eco_ids)
+        include_shared = kind not in ("event", "audit", "member")
+        statement = restrict_to_ecosystems(statement, model, eco_ids, include_shared=include_shared)
+    elif kind == "quiz_assignment":
+        statement = statement.where(model.member_id.in_(own_ids))
     elif kind == "conversation":
         statement = statement.where(model.id.in_(select(ConversationParticipant.conversation_id).where(
             ConversationParticipant.member_id.in_(own_ids))))

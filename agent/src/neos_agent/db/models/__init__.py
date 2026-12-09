@@ -77,6 +77,45 @@ from .ctchandoff import CtcHandoff  # noqa: F401
 from .nodeadmin import NodeAdmin, NodeAdminAction, NodeAdminSnapshot  # noqa: F401
 from .orientationchat import OrientationChatSession  # noqa: F401
 from .matching import MatchingConsent, EcosystemMatchingProfile, MatchingAnswers, MatchingAssessment  # noqa: F401
+from .calendar import (  # noqa: F401
+    AutomationRule,
+    CalendarFeedToken,
+    EventAlert,
+    EventRsvp,
+    GovernanceEvent,
+    GovernanceEventRsvp,
+)
+from .bridge import (  # noqa: F401
+    BridgeDraftConfirmation,
+    BridgeNoticeOutbox,
+    BridgeOnboardingHandoff,
+    EcosystemBridgeLink,
+    MemberBridgeLink,
+)
+from .device_identity import (  # noqa: F401
+    DeviceGuestJourney,
+    ExternalTicketNonce,
+    UserDeviceKey,
+    UserExternalIdentity,
+)
+from .rough_consensus import (  # noqa: F401
+    ProposalAlternative,
+    ProposalTemperaturePoll,
+    ProposalTemplate,
+)
+from .azoa_integration import (  # noqa: F401
+    AzoaActiveEffect,
+    AzoaAgreementBinding,
+    AzoaEcosystemConfig,
+    AzoaEnforcementOutbox,
+    AzoaMemberPreference,
+)
+from .charter_pool import (  # noqa: F401
+    CircleCharter,
+    CircleCharterMember,
+    CircleCharterPetition,
+    CircleCharterSolutionMark,
+)
 
 from sqlalchemy import select as _select
 from sqlalchemy.orm import column_property as _column_property
@@ -153,4 +192,10 @@ __all__ = [
     "EngagementPreference", "EngagementSubscription", "EngagementEvent", "EngagementInboxItem",
     "NotificationContact", "NotificationChallenge", "EngagementPushDevice", "NotificationDelivery",
     "NotificationConsumption", "NotificationWebhookReceipt", "NotificationRateLimit",
+    "AutomationRule", "CalendarFeedToken", "EventAlert", "EventRsvp", "GovernanceEvent", "GovernanceEventRsvp",
+    "EcosystemBridgeLink", "MemberBridgeLink", "BridgeDraftConfirmation", "BridgeNoticeOutbox", "BridgeOnboardingHandoff",
+    "DeviceGuestJourney", "UserDeviceKey", "UserExternalIdentity", "ExternalTicketNonce",
+    "ProposalAlternative", "ProposalTemplate", "ProposalTemperaturePoll",
+    "AzoaEcosystemConfig", "AzoaMemberPreference", "AzoaAgreementBinding", "AzoaEnforcementOutbox", "AzoaActiveEffect",
+    "CircleCharter", "CircleCharterMember", "CircleCharterSolutionMark", "CircleCharterPetition",
 ]

@@ -53,6 +53,8 @@ class Ecosystem(TimestampMixin, Base):
     contact_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     governance_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="public")
+    lock_direct_agreement_edits: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    canon_pack_slug: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
     # Relationships
     members: Mapped[list[Member]] = relationship(back_populates="ecosystem")

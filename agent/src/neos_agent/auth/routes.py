@@ -168,7 +168,7 @@ async def verify_challenge(request: Request):
         cookie_value,
         httponly=True,
         secure=True,
-        samesite="None",
+        samesite="Lax",
         max_age=settings.SESSION_MAX_AGE_HOURS * 3600,
         path="/",
     )

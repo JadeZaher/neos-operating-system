@@ -28,7 +28,8 @@ from neos_agent.db.models import (
     DecisionSemanticTag,
     Proposal,
 )
-from neos_agent.api.helpers import require_auth, get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_filter, apply_ecosystem_name_filter, build_search_filter
+from neos_agent.api.helpers import require_auth, get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter
+from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.decisions import (
     DecisionDetail, DecisionListItem, DissentRecordSchema, ParticipantSchema, SemanticTagSchema,
 )
@@ -151,15 +152,17 @@ async def list_decisions(request: Request):
 
     eco_ids = get_ecosystem_ids(request)
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+        per_page = min(100, max(1, int(request.args.get("per_page", 25))))
+    except (TypeError, ValueError):
+        return json({"error": "Invalid pagination parameters"}, status=400)
     offset = (page - 1) * per_page
 
     async with request.app.ctx.db() as session:
         stmt = select(DecisionRecord).order_by(DecisionRecord.created_at.desc())
 
-        if eco_ids:
-            stmt = apply_ecosystem_filter(stmt, DecisionRecord, eco_ids)
+        stmt = restrict_to_ecosystems(stmt, DecisionRecord, eco_ids)
         stmt = apply_ecosystem_name_filter(stmt, DecisionRecord, request)
 
         status = request.args.get("status")
@@ -225,8 +228,7 @@ async def get_decision(request: Request, decision_id: uuid.UUID):
             )
             .where(DecisionRecord.id == decision_id)
         )
-        if eco_ids:
-            stmt = apply_ecosystem_filter(stmt, DecisionRecord, eco_ids)
+        stmt = restrict_to_ecosystems(stmt, DecisionRecord, eco_ids)
 
         result = await session.execute(stmt)
         d = result.scalar_one_or_none()

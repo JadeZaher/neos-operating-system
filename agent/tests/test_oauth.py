@@ -226,7 +226,7 @@ def test_oauth_state_validates_provider_expiry_and_signature():
 @pytest.mark.asyncio
 async def test_oauth_initiate_accepts_allowed_origin_and_embeds_signed_state():
     """The second configured frontend receives a state-bound provider URL."""
-    from neos_agent.api.oauth import _verify_oauth_state
+    from neos_agent.api.oauth import _verify_json_token, _verify_oauth_state
 
     engine, sf = await _setup_db()
     app = _create_app(sf)
@@ -250,9 +250,13 @@ async def test_oauth_initiate_accepts_allowed_origin_and_embeds_signed_state():
         == ALTERNATE_FRONTEND_ORIGIN
     )
     transaction_cookie = _cookie_header(response, OAUTH_TRANSACTION_COOKIE)
-    assert transaction_cookie.startswith(
-        f"{OAUTH_TRANSACTION_COOKIE}={provider_query['state'][0]}"
-    )
+    assert transaction_cookie.startswith(f"{OAUTH_TRANSACTION_COOKIE}=")
+    tx_token = transaction_cookie.split(";", 1)[0].split("=", 1)[1]
+    tx_payload = _verify_json_token(tx_token, app.ctx.settings.SESSION_SECRET)
+    assert tx_payload is not None
+    assert tx_payload["state"] == provider_query["state"][0]
+    assert tx_payload["provider"] == "google"
+    assert tx_payload["code_verifier"]
     transaction_cookie_lower = transaction_cookie.lower()
     assert "httponly" in transaction_cookie_lower
     assert "secure" in transaction_cookie_lower
@@ -449,7 +453,7 @@ async def test_oauth_callback_returns_302_with_cookie():
     set_cookie_lower = set_cookie.lower()
     assert "httponly" in set_cookie_lower, "Cookie missing HttpOnly"
     assert "secure" in set_cookie_lower, "Cookie missing Secure"
-    assert "samesite=none" in set_cookie_lower, f"Cookie missing SameSite=None: {set_cookie}"
+    assert "samesite=lax" in set_cookie_lower, f"Cookie missing SameSite=Lax: {set_cookie}"
     assert "path=/" in set_cookie_lower, "Cookie missing Path=/"
     _assert_transaction_cookie_cleared(response)
 
