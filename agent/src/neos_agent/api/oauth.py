@@ -37,6 +37,8 @@ from sanic.request import Request
 from sanic.response import redirect
 from sqlalchemy import select
 
+from neos_agent.api.errors import ApiError
+from neos_agent.api.helpers import parse_json_object, str_field
 from neos_agent.auth.middleware import make_session_cookie, verify_session_cookie
 from neos_agent.db.models import (
     AuthSession,
@@ -654,8 +656,12 @@ async def azoa_link_initiate(request: Request):
     if not _is_azoa_oidc_configured(settings):
         return json({"error": "AZOA OIDC not configured"}, status=503)
 
-    body = request.json if isinstance(request.json, dict) else {}
-    requested_origin = body.get("origin") or request.args.get("origin")
+    try:
+        body = parse_json_object(request)
+        body_origin = str_field(body, "origin") or None
+    except ApiError as exc:
+        return json({"error": exc.message}, status=400)
+    requested_origin = body_origin or request.args.get("origin")
     if requested_origin is None:
         frontend_origin = _fallback_frontend_origin(settings)
     else:
@@ -786,7 +792,14 @@ async def universal_profile_callback(request: Request):
             return json({"error": "Universal Profile not configured"}, status=503)
         return _oauth_callback_redirect(_fallback_frontend_origin(settings), "/login", error="up_not_configured")
 
-    body_data = request.json if (request.method == "POST" and isinstance(request.json, dict)) else {}
+    body_data: dict = {}
+    body_origin: str | None = None
+    if request.method == "POST":
+        try:
+            body_data = parse_json_object(request)
+            body_origin = str_field(body_data, "origin") or None
+        except ApiError as exc:
+            return json({"error": exc.message}, status=400)
     ticket = request.args.get("ticket") or body_data.get("ticket") or ""
     if not isinstance(ticket, str) or not ticket.strip():
         if wants_json:
@@ -794,7 +807,7 @@ async def universal_profile_callback(request: Request):
         return _oauth_callback_redirect(_fallback_frontend_origin(settings), "/login", error="up_missing_ticket")
 
     fallback_origin = _fallback_frontend_origin(settings)
-    requested_origin = body_data.get("origin") or request.args.get("origin")
+    requested_origin = body_origin or request.args.get("origin")
     if requested_origin:
         norm = _normalize_frontend_origin(requested_origin)
         frontend_origin = norm if norm in _allowed_frontend_origins(settings) else fallback_origin

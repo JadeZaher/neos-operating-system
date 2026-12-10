@@ -1124,7 +1124,7 @@ def test_api_handlers_never_coerce_body_fields_with_raw_str():
 def test_api_handlers_never_access_raw_request_json():
     api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
     offenders: list[str] = []
-    allowed_files = {"helpers.py", "oauth.py"}
+    allowed_files = {"helpers.py"}
 
     def _is_try_except_exception(node: ast.AST) -> bool:
         if not isinstance(node, ast.Try):
@@ -1142,8 +1142,9 @@ def test_api_handlers_never_access_raw_request_json():
         guarded_ids: set[int] = set()
         for node in ast.walk(tree):
             if _is_try_except_exception(node):
-                for sub in ast.walk(node):
-                    guarded_ids.add(id(sub))
+                for stmt in node.body:
+                    for sub in ast.walk(stmt):
+                        guarded_ids.add(id(sub))
         for node in ast.walk(tree):
             if (
                 id(node) not in guarded_ids
@@ -1155,3 +1156,35 @@ def test_api_handlers_never_access_raw_request_json():
                 offenders.append(f"{py_file.name}:L{node.lineno} raw request.json access")
 
     assert offenders == []
+
+
+@pytest.mark.parametrize("path, payload", [
+    ("/api/v1/auth/oauth/azoa/link", "{bad"),
+    ("/api/v1/auth/oauth/azoa/link", "[]"),
+    ("/api/v1/auth/oauth/azoa/link", '{"origin": 123}'),
+    ("/api/v1/auth/oauth/universal_profile/callback", "{bad"),
+    ("/api/v1/auth/oauth/universal_profile/callback", "[]"),
+    ("/api/v1/auth/oauth/universal_profile/callback", '{"ticket": "t1", "origin": 123}'),
+])
+async def test_oauth_post_endpoints_reject_malformed_non_object_and_non_string_origin_with_400(path, payload):
+    from neos_agent.api.oauth import oauth_bp
+
+    app = Sanic(f"oauth-contracts-{uuid.uuid4().hex[:8]}")
+    app.ctx.settings = SimpleNamespace(
+        AZOA_OIDC_ISSUER="https://azoa.example",
+        AZOA_OIDC_CLIENT_ID="cid",
+        UP_CONNECTION_CODE="up-code",
+        FRONTEND_URL="https://app.example",
+        CORS_ORIGINS="",
+        SESSION_SECRET="test-secret",
+    )
+    register_api_errors(app)
+    app.blueprint(oauth_bp)
+
+    _, response = await app.asgi_client.post(
+        path,
+        content=payload,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status == 400
+    assert isinstance(response.json, dict) and "error" in response.json
