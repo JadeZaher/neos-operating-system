@@ -144,12 +144,13 @@ async def create_governance_event(request: Request):
         return error
 
     body = parse_json_object(request)
-    title = str(body.get("title") or "").strip()
+    title = str_field(body, "title")
     if not title or len(title) > 255:
         raise ApiError(400, "'title' is required (1-255 characters)")
 
+    raw_eco = str_field(body, "ecosystem_id")
     try:
-        ecosystem_id = uuid.UUID(str(body.get("ecosystem_id") or ""))
+        ecosystem_id = uuid.UUID(raw_eco)
     except ValueError:
         raise ApiError(400, "Valid 'ecosystem_id' is required") from None
 
@@ -159,21 +160,26 @@ async def create_governance_event(request: Request):
     if end_at <= start_at:
         raise ApiError(400, "'end_at' must be after 'start_at'")
 
-    event_type = str(body.get("event_type") or "community_call").strip().lower()
+    event_type = (str_field(body, "event_type") or "community_call").lower()
     if event_type not in EVENT_TYPES:
         raise ApiError(400, f"Unsupported event_type: {event_type}")
 
-    visibility = str(body.get("visibility") or "ecosystem").strip().lower()
+    visibility = (str_field(body, "visibility") or "ecosystem").lower()
     if visibility not in EVENT_VISIBILITIES:
         raise ApiError(400, f"Unsupported visibility: {visibility}")
 
     is_join_event = bool(body.get("is_join_event", False))
-    join_stage = str(body.get("join_stage") or "optional").strip().lower()
+    join_stage = (str_field(body, "join_stage") or "optional").lower()
     if join_stage not in JOIN_STAGES:
         raise ApiError(400, f"Unsupported join_stage: {join_stage}")
 
     domain_id = _optional_uuid_field(body, "domain_id")
     linked_record_id = _optional_uuid_field(body, "linked_record_id")
+    description = str_field(body, "description") or None
+    timezone_val = (str_field(body, "timezone") or "UTC")[:80]
+    location = str_field(body, "location")[:255] or None
+    meeting_url = str_field(body, "meeting_url")[:500] or None
+    linked_record_kind = str_field(body, "linked_record_kind")[:30] or None
 
     async with request.app.ctx.db() as db:
         caller = await caller_in(db, request, ecosystem_id)
@@ -191,17 +197,17 @@ async def create_governance_event(request: Request):
             ecosystem_id=ecosystem_id,
             domain_id=domain_id,
             title=title,
-            description=(str(body.get("description")).strip() if body.get("description") else None),
+            description=description,
             event_type=event_type,
             start_at=start_at,
             end_at=end_at,
-            timezone=str(body.get("timezone") or "UTC")[:80],
-            location=(str(body.get("location")).strip()[:255] if body.get("location") else None),
-            meeting_url=(str(body.get("meeting_url")).strip()[:500] if body.get("meeting_url") else None),
+            timezone=timezone_val,
+            location=location,
+            meeting_url=meeting_url,
             visibility="public" if is_join_event else visibility,
             is_join_event=is_join_event,
             join_stage=join_stage,
-            linked_record_kind=(str(body.get("linked_record_kind")).strip()[:30] if body.get("linked_record_kind") else None),
+            linked_record_kind=linked_record_kind,
             linked_record_id=linked_record_id,
             created_by_member_id=caller.id,
             status="scheduled",
@@ -228,14 +234,14 @@ async def update_governance_event(request: Request, event_id: uuid.UUID):
             raise ApiError(403, "Only the event creator or an ecosystem steward can edit this event")
 
         if "title" in body:
-            title = str(body["title"] or "").strip()
+            title = str_field(body, "title")
             if not title:
                 raise ApiError(400, "'title' cannot be empty")
             ev.title = title[:255]
         if "description" in body:
-            ev.description = str(body["description"]).strip() if body["description"] else None
+            ev.description = str_field(body, "description") or None
         if "event_type" in body:
-            et = str(body["event_type"]).strip().lower()
+            et = str_field(body, "event_type").lower()
             if et not in EVENT_TYPES:
                 raise ApiError(400, f"Unsupported event_type: {et}")
             ev.event_type = et
@@ -246,20 +252,20 @@ async def update_governance_event(request: Request, event_id: uuid.UUID):
         if ev.end_at <= ev.start_at:
             raise ApiError(400, "'end_at' must be after 'start_at'")
         if "location" in body:
-            ev.location = str(body["location"]).strip()[:255] if body["location"] else None
+            ev.location = str_field(body, "location")[:255] or None
         if "meeting_url" in body:
-            ev.meeting_url = str(body["meeting_url"]).strip()[:500] if body["meeting_url"] else None
+            ev.meeting_url = str_field(body, "meeting_url")[:500] or None
         if "is_join_event" in body:
             if bool(body["is_join_event"]) and not is_steward:
                 raise ApiError(403, "Only ecosystem stewards can configure ecosystem join events")
             ev.is_join_event = bool(body["is_join_event"])
         if "join_stage" in body:
-            js = str(body["join_stage"]).strip().lower()
+            js = str_field(body, "join_stage").lower()
             if js not in JOIN_STAGES:
                 raise ApiError(400, f"Unsupported join_stage: {js}")
             ev.join_stage = js
         if "status" in body:
-            st = str(body["status"]).strip().lower()
+            st = str_field(body, "status").lower()
             if st not in EVENT_STATUSES:
                 raise ApiError(400, f"Unsupported status: {st}")
             ev.status = st
@@ -294,7 +300,7 @@ async def rsvp_governance_event(request: Request, event_id: uuid.UUID):
         return error
 
     body = parse_json_object(request)
-    status_val = str(body.get("status") or "going").strip().lower()
+    status_val = (str_field(body, "status") or "going").lower()
     if status_val not in RSVP_STATUSES:
         raise ApiError(400, f"Unsupported RSVP status: {status_val}")
 
@@ -304,6 +310,8 @@ async def rsvp_governance_event(request: Request, event_id: uuid.UUID):
         if not isinstance(raw_reminders, list):
             raise ApiError(400, "'reminder_minutes' must be a list of non-negative integers")
         for m in raw_reminders:
+            if isinstance(m, bool):
+                raise ApiError(400, "Invalid reminder_minutes value")
             try:
                 val = int(m)
             except (TypeError, ValueError):
@@ -477,16 +485,16 @@ async def create_feed_token(request: Request):
         return error
 
     body = parse_json_object(request)
-    label = str(body.get("label") or "Personal calendar feed").strip()[:120]
+    label = (str_field(body, "label") or "Personal calendar feed")[:120]
     include_commitments = bool(body.get("include_commitments", True))
     include_events = bool(body.get("include_events", True))
     eco_ids_raw = body.get("ecosystem_ids")
     eco_ids = None
     if eco_ids_raw is not None:
-        if not isinstance(eco_ids_raw, list):
+        if not isinstance(eco_ids_raw, list) or not all(isinstance(eid, str) for eid in eco_ids_raw):
             raise ApiError(400, "'ecosystem_ids' must be a list of UUIDs")
         try:
-            eco_ids = [str(uuid.UUID(str(eid))) for eid in eco_ids_raw]
+            eco_ids = [str(uuid.UUID(eid)) for eid in eco_ids_raw]
         except (ValueError, TypeError):
             raise ApiError(400, "'ecosystem_ids' must be a list of UUIDs") from None
 
@@ -618,16 +626,20 @@ async def create_event_alert(request: Request):
         return error
 
     body = parse_json_object(request)
-    source_kind = str(body.get("source_kind") or "").strip().lower()
+    source_kind = str_field(body, "source_kind").lower()
     if source_kind not in ALERT_SOURCE_KINDS:
         raise ApiError(400, f"Unsupported source_kind: {source_kind}")
+    raw_source_id = str_field(body, "source_id")
     try:
-        source_id = uuid.UUID(str(body.get("source_id") or ""))
+        source_id = uuid.UUID(raw_source_id)
     except ValueError:
         raise ApiError(400, "Valid 'source_id' is required") from None
 
+    raw_remind = body.get("remind_before_minutes", 60)
+    if isinstance(raw_remind, bool):
+        raise ApiError(400, "'remind_before_minutes' must be an integer")
     try:
-        remind_before = int(body.get("remind_before_minutes", 60))
+        remind_before = int(raw_remind)
     except (TypeError, ValueError):
         raise ApiError(400, "'remind_before_minutes' must be an integer") from None
     if remind_before < 0 or remind_before > 43200:
@@ -636,7 +648,9 @@ async def create_event_alert(request: Request):
     raw_channels = body.get("channels") or ["in_app"]
     if not isinstance(raw_channels, list) or not raw_channels:
         raise ApiError(400, "'channels' must be a non-empty list")
-    channels = list(dict.fromkeys(str(c).strip().lower() for c in raw_channels))
+    if not all(isinstance(c, str) for c in raw_channels):
+        raise ApiError(400, "'channels' must contain strings")
+    channels = list(dict.fromkeys(c.strip().lower() for c in raw_channels))
     invalid_ch = set(channels) - ALERT_CHANNELS
     if invalid_ch:
         raise ApiError(400, f"Unsupported alert channels: {', '.join(sorted(invalid_ch))}")
@@ -797,23 +811,24 @@ async def create_automation_rule(request: Request):
         return error
 
     body = parse_json_object(request)
-    name = str(body.get("name") or "").strip()
+    name = str_field(body, "name")
     if not name or len(name) > 160:
         raise ApiError(400, "'name' is required (1-160 characters)")
 
-    scope = str(body.get("scope") or "personal").strip().lower()
+    scope = (str_field(body, "scope") or "personal").lower()
     if scope not in AUTOMATION_SCOPES:
         raise ApiError(400, f"Unsupported scope: {scope}")
 
-    trigger_type = str(body.get("trigger_type") or "").strip().lower()
+    trigger_type = str_field(body, "trigger_type").lower()
     if trigger_type not in AUTOMATION_TRIGGERS:
         raise ApiError(400, f"Unsupported trigger_type: {trigger_type}")
 
-    action_type = str(body.get("action_type") or "").strip().lower()
+    action_type = str_field(body, "action_type").lower()
     if action_type not in AUTOMATION_ACTIONS:
         raise ApiError(400, f"Unsupported action_type: {action_type}")
 
     ecosystem_id = _optional_uuid_field(body, "ecosystem_id")
+    description = str_field(body, "description") or None
 
     async with request.app.ctx.db() as db:
         if scope == "ecosystem":
@@ -840,7 +855,7 @@ async def create_automation_rule(request: Request):
             ecosystem_id=ecosystem_id,
             scope=scope,
             name=name,
-            description=(str(body.get("description")).strip() if body.get("description") else None),
+            description=description,
             trigger_type=trigger_type,
             trigger_config=dict(raw_trigger or {}),
             action_type=action_type,
@@ -867,7 +882,7 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
             raise ApiError(404, "Automation rule not found")
 
         if "scope" in body:
-            sc = str(body["scope"]).strip().lower()
+            sc = str_field(body, "scope").lower()
             if sc not in AUTOMATION_SCOPES:
                 raise ApiError(400, f"Unsupported scope: {sc}")
             rule.scope = sc
@@ -885,14 +900,14 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
                 raise ApiError(403, "You can only scope personal automation rules to ecosystems where you are an active member")
 
         if "name" in body:
-            name = str(body["name"] or "").strip()
+            name = str_field(body, "name")
             if not name:
                 raise ApiError(400, "'name' cannot be empty")
             rule.name = name[:160]
         if "description" in body:
-            rule.description = str(body["description"]).strip() if body["description"] else None
+            rule.description = str_field(body, "description") or None
         if "trigger_type" in body:
-            tt = str(body["trigger_type"]).strip().lower()
+            tt = str_field(body, "trigger_type").lower()
             if tt not in AUTOMATION_TRIGGERS:
                 raise ApiError(400, f"Unsupported trigger_type: {tt}")
             rule.trigger_type = tt
@@ -901,7 +916,7 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
                 raise ApiError(400, "'trigger_config' must be an object")
             rule.trigger_config = dict(body["trigger_config"])
         if "action_type" in body:
-            at = str(body["action_type"]).strip().lower()
+            at = str_field(body, "action_type").lower()
             if at not in AUTOMATION_ACTIONS:
                 raise ApiError(400, f"Unsupported action_type: {at}")
             rule.action_type = at

@@ -34,7 +34,7 @@ from neos_agent.api.policy import can_manage_onboarding, can_read_onboarding_rec
 from neos_agent.services import dates
 from neos_agent.services.agreement_consent import missing_agreement_consents, required_agreements_for_scope
 from neos_agent.services.member_lifecycle import agreement_brief
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination, str_field
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.onboarding import CeremonyState, OnboardingListItem, SectionConsentRequest
 
@@ -396,11 +396,11 @@ async def submit_agreement_walkthrough_consent(request: Request, agreement_id: u
     `join_gates` never prematurely activates membership until the member flips to `yes`.
     """
     body = parse_json_object(request)
-    stance = str(body.get("consent_stance") or "yes").strip().lower()
+    stance = (str_field(body, "consent_stance") or "yes").lower()
     if stance not in ("yes", "lets_talk"):
         raise ApiError(400, "'consent_stance' must be 'yes' or 'lets_talk'.")
-    talk_note = str(body.get("talk_note") or "").strip() or None
-    attestation = str(body.get("attestation") or "").strip()
+    talk_note = str_field(body, "talk_note") or None
+    attestation = str_field(body, "attestation")
 
     async with request.app.ctx.db() as session:
         agreement = await session.get(Agreement, agreement_id)

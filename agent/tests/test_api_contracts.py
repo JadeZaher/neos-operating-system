@@ -27,14 +27,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session
 
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
+from neos_agent.api.agent_tokens import agent_tokens_api_bp
 from neos_agent.api.auth import auth_api_bp
 from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
 from neos_agent.api.domains import domains_api_bp
 from neos_agent.api.errors import ApiError, get_scoped_or_404, register_api_errors
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
 from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
+from neos_agent.api.my_decisions import my_decisions_api_bp
 from neos_agent.api.node_admin import node_admin_api_bp
 from neos_agent.api.notifications import notifications_api_bp
+from neos_agent.api.rooms import rooms_api_bp
 from neos_agent.api.teams import teams_api_bp
 from neos_agent.api.policy import (
     assignable_roles,
@@ -216,6 +219,9 @@ def _probe_app(session_factory) -> Sanic:
     app.blueprint(calendar_api_bp)
     app.blueprint(automations_api_bp)
     app.blueprint(domains_api_bp)
+    app.blueprint(agent_tokens_api_bp)
+    app.blueprint(my_decisions_api_bp)
+    app.blueprint(rooms_api_bp)
     return app
 
 
@@ -824,6 +830,19 @@ def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
     ("/api/v1/automations", {"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification", "trigger_config": "bad"}),
     ("/api/v1/automations", {"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification", "ecosystem_id": 0}),
     (f"/api/v1/domains/{uuid.uuid4()}/quizzes/assign", {"quiz_id": 123}),
+    ("/api/v1/calendar/events", {"title": 123, "ecosystem_id": str(uuid.uuid4()), "start_at": "2026-12-11T10:00:00Z"}),
+    ("/api/v1/calendar/events", {"title": "Call", "ecosystem_id": 123, "start_at": "2026-12-11T10:00:00Z"}),
+    ("/api/v1/calendar/feed-tokens", {"label": ["bad"]}),
+    ("/api/v1/calendar/feed-tokens", {"ecosystem_ids": [123]}),
+    ("/api/v1/calendar/alerts", {"source_kind": ["bad"], "source_id": str(PROPOSAL_IDS["A1"])}),
+    ("/api/v1/calendar/alerts", {"source_kind": "proposal", "source_id": str(PROPOSAL_IDS["A1"]), "remind_before_minutes": True}),
+    ("/api/v1/calendar/alerts", {"source_kind": "proposal", "source_id": str(PROPOSAL_IDS["A1"]), "channels": [123]}),
+    ("/api/v1/automations", {"name": {"bad": 1}, "trigger_type": "event_starting_soon", "action_type": "send_notification"}),
+    ("/api/v1/my-decisions", {"subject_type": ["bad"], "subject_id": str(PROPOSAL_IDS["A1"]), "decision": "yes please"}),
+    ("/api/v1/my-decisions", {"subject_type": "proposal", "subject_id": str(PROPOSAL_IDS["A1"]), "decision": 12345}),
+    ("/api/v1/agent-tokens", {"label": {"bad": 1}}),
+    ("/api/v1/agent-tokens", {"expires_in_days": True}),
+    ("/api/v1/rooms/pair", {"pair_code": 12345}),
 ])
 async def test_api_handlers_reject_non_string_and_invalid_typed_fields_with_400(probe, path, payload):
     _, response = await probe.app.asgi_client.post(
@@ -850,6 +869,61 @@ async def test_update_automation_rule_rejects_non_object_configs_with_400(probe)
     ):
         _, updated = await probe.app.asgi_client.put(
             f"/api/v1/automations/{rule_id}",
+            json=payload,
+            headers={"x-test-as": "ada"},
+        )
+        assert updated.status == 400
+        assert updated.json == {"error": expected}
+
+
+async def test_update_automation_rule_rejects_non_string_fields_with_400(probe):
+    _, created = await probe.app.asgi_client.post(
+        "/api/v1/automations",
+        json={"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification"},
+        headers={"x-test-as": "ada"},
+    )
+    assert created.status == 201
+    rule_id = created.json["id"]
+
+    for payload, expected in (
+        ({"name": 123}, "'name' must be a string"),
+        ({"scope": ["personal"]}, "'scope' must be a string"),
+        ({"description": 456}, "'description' must be a string"),
+        ({"trigger_type": True}, "'trigger_type' must be a string"),
+        ({"action_type": {}}, "'action_type' must be a string"),
+    ):
+        _, updated = await probe.app.asgi_client.put(
+            f"/api/v1/automations/{rule_id}",
+            json=payload,
+            headers={"x-test-as": "ada"},
+        )
+        assert updated.status == 400
+        assert updated.json == {"error": expected}
+
+
+async def test_update_my_decision_rejects_non_string_fields_with_400(probe):
+    from neos_agent.db.models import MemberDecision
+
+    decision_id = uuid.uuid4()
+    async with probe.db() as session:
+        session.add(MemberDecision(
+            id=decision_id,
+            ecosystem_id=OASIS,
+            member_id=_member_id(PEOPLE["ada"].user_id, OASIS),
+            subject_type="proposal",
+            subject_id=PROPOSAL_IDS["A1"],
+            decision="initial take",
+            state="intended",
+        ))
+        await session.commit()
+
+    for payload, expected in (
+        ({"decision": 12345}, "'decision' must be a string"),
+        ({"notes": ["bad"]}, "'notes' must be a string"),
+        ({"state": ["intended"]}, "state must be one of intended, in_progress, done, follow_up, dropped"),
+    ):
+        _, updated = await probe.app.asgi_client.put(
+            f"/api/v1/my-decisions/{decision_id}",
             json=payload,
             headers={"x-test-as": "ada"},
         )
@@ -900,5 +974,58 @@ def test_api_handlers_never_strip_unchecked_body_fields():
                 and _is_body_get(node.func.value)
             ):
                 offenders.append(f"{py_file.name}:L{node.lineno} unchecked .strip() on body.get(...)")
+
+    assert offenders == []
+
+
+def test_api_handlers_never_coerce_body_fields_with_raw_str():
+    api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
+    offenders: list[str] = []
+
+    def _contains_body_lookup(node: ast.AST) -> bool:
+        for sub in ast.walk(node):
+            if (
+                isinstance(sub, ast.Call)
+                and isinstance(sub.func, ast.Attribute)
+                and isinstance(sub.func.value, ast.Name)
+                and sub.func.value.id == "body"
+                and sub.func.attr == "get"
+            ):
+                return True
+            if (
+                isinstance(sub, ast.Subscript)
+                and isinstance(sub.value, ast.Name)
+                and sub.value.id == "body"
+            ):
+                return True
+        return False
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+        uuid_str_nodes: set[int] = set()
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "uuid"
+                and node.func.attr == "UUID"
+                and len(node.args) == 1
+                and isinstance(node.args[0], ast.Call)
+                and isinstance(node.args[0].func, ast.Name)
+                and node.args[0].func.id == "str"
+            ):
+                uuid_str_nodes.add(id(node.args[0]))
+
+        for node in ast.walk(tree):
+            if (
+                id(node) not in uuid_str_nodes
+                and isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "str"
+                and len(node.args) == 1
+                and _contains_body_lookup(node.args[0])
+            ):
+                offenders.append(f"{py_file.name}:L{node.lineno} raw str(body...) coercion")
 
     assert offenders == []

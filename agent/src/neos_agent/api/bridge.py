@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_in, caller_user_id
-from neos_agent.api.helpers import parse_json_object
+from neos_agent.api.helpers import parse_json_object, str_field
 from neos_agent.api.policy import is_proposal_author, is_steward_in
 from neos_agent.db.models import (
     BridgeDraftConfirmation,
@@ -132,10 +132,10 @@ async def list_ecosystem_bridge_links(request: Request, eco_id: uuid.UUID):
 @authenticated
 async def create_ecosystem_bridge_link(request: Request, eco_id: uuid.UUID):
     body = parse_json_object(request)
-    name = str(body.get("name") or "").strip()
-    bridge_api_url = str(body.get("bridge_api_url") or "").strip()
-    notice_url = str(body.get("notice_url") or "").strip() or None
-    key_custody_mode = str(body.get("key_custody_mode") or "direct_only").strip()
+    name = str_field(body, "name")
+    bridge_api_url = str_field(body, "bridge_api_url")
+    notice_url = str_field(body, "notice_url") or None
+    key_custody_mode = str_field(body, "key_custody_mode") or "direct_only"
     if not name or not bridge_api_url:
         raise ApiError(400, "'name' and 'bridge_api_url' are required.")
     if key_custody_mode not in ("direct_only", "session_escrow"):
@@ -427,6 +427,7 @@ async def claim_bridge_onboarding(request: Request):
     if uid is None:
         raise ApiError(401, "Authentication required.")
     body = parse_json_object(request)
+    raw_token = str_field(body, "token")
     async with request.app.ctx.db() as session:
         user = await session.get(User, uid)
         if user is None or user.disabled_at is not None:
@@ -434,7 +435,7 @@ async def claim_bridge_onboarding(request: Request):
         result = await claim_onboarding_handoff(
             session,
             user=user,
-            raw_token=str(body.get("token") or ""),
+            raw_token=raw_token,
             key_did=body.get("key_did"),
             key_proof_signature=body.get("key_proof_signature"),
             pin=body.get("pin"),

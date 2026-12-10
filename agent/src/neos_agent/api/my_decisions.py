@@ -31,7 +31,7 @@ from neos_agent.db.models import (
     SharesNeeds,
 )
 
-from .helpers import parse_json_object, require_auth
+from .helpers import parse_json_object, require_auth, str_field
 
 logger = logging.getLogger(__name__)
 
@@ -195,18 +195,18 @@ async def create_my_decision(request: Request):
         return json({"error": "Authentication required"}, status=401)
 
     body = parse_json_object(request)
-    subject_type = str(body.get("subject_type") or "").strip()
+    subject_type = str_field(body, "subject_type")
     if subject_type not in SUBJECT_TYPES:
         return json({"error": f"subject_type must be one of {', '.join(SUBJECT_TYPES)}"}, status=400)
+    raw_subject_id = str_field(body, "subject_id")
     try:
-        subject_id = uuid.UUID(str(body.get("subject_id") or ""))
+        subject_id = uuid.UUID(raw_subject_id)
     except ValueError:
         return json({"error": "subject_id must be a UUID"}, status=400)
-    decision_text = str(body.get("decision") or "").strip()
+    decision_text = str_field(body, "decision")
     if not 3 <= len(decision_text) <= 500:
         return json({"error": "decision must be 3-500 characters"}, status=400)
-    notes = body.get("notes")
-    notes = str(notes).strip() if notes is not None else None
+    notes = str_field(body, "notes") if body.get("notes") is not None else None
 
     async with request.app.ctx.db() as session:
         ecosystem_id, err_resp = await _validate_subject(session, subject_type, subject_id)
@@ -309,17 +309,17 @@ async def update_my_decision(request: Request, decision_id: uuid.UUID):
         return err_resp
 
     body = parse_json_object(request)
-    new_text = body.get("decision")
+    has_decision = body.get("decision") is not None
     new_state = body.get("state")
-    new_notes = body.get("notes", None)
-    if new_text is None and new_state is None and "notes" not in body:
+    has_notes = "notes" in body
+    if not has_decision and new_state is None and not has_notes:
         return json({"error": "No fields supplied"}, status=400)
-    if new_text is not None:
-        new_text = str(new_text).strip()
-        if not 3 <= len(new_text) <= 500:
-            return json({"error": "decision must be 3-500 characters"}, status=400)
-    if new_state is not None and new_state not in DECISION_STATES:
+    new_text = str_field(body, "decision") if has_decision else None
+    if new_text is not None and not 3 <= len(new_text) <= 500:
+        return json({"error": "decision must be 3-500 characters"}, status=400)
+    if new_state is not None and (not isinstance(new_state, str) or new_state not in DECISION_STATES):
         return json({"error": f"state must be one of {', '.join(DECISION_STATES)}"}, status=400)
+    parsed_notes = (str_field(body, "notes") if body.get("notes") is not None else None) if has_notes else None
 
     async with request.app.ctx.db() as session:
         decision = await session.get(MemberDecision, decision_id)
@@ -327,8 +327,8 @@ async def update_my_decision(request: Request, decision_id: uuid.UUID):
             decision.decision = new_text
         if new_state is not None:
             decision.state = new_state
-        if "notes" in body:
-            decision.notes = str(new_notes).strip() if new_notes is not None else None
+        if has_notes:
+            decision.notes = parsed_notes
         await session.commit()
         await session.refresh(decision)
 
