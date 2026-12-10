@@ -80,8 +80,25 @@ async def _validate_push_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# Subscribe / Unsubscribe
+# Public key & Subscribe / Unsubscribe
 # ---------------------------------------------------------------------------
+
+
+@notifications_api_bp.get("/vapid-public-key")
+async def get_vapid_public_key(request: Request):
+    """Return the browser Web Push VAPID public key and readiness flag."""
+    member, err = require_auth(request)
+    if err:
+        return err
+    settings = request.app.ctx.settings
+    public_key = (getattr(settings, "VAPID_PUBLIC_KEY", "") or "").strip() or None
+    enabled = bool(
+        public_key
+        and (getattr(settings, "VAPID_PRIVATE_KEY", "") or "").strip()
+        and bool(getattr(settings, "ENGAGEMENT_EXTERNAL_ENABLED", False))
+        and bool(getattr(settings, "ENGAGEMENT_PUSH_ENABLED", False))
+    )
+    return json({"public_key": public_key, "enabled": enabled})
 
 
 _ALLOWED_NOTIFICATION_KEYS = frozenset({
