@@ -10,6 +10,21 @@ import pytest
 from neos_agent.config import Settings
 
 
+@pytest.fixture(autouse=True)
+def _isolate_sanic_app_registry():
+    """Allow repeated create_app() calls when test_main.py runs standalone."""
+    from sanic import Sanic
+
+    prev_test_mode = Sanic.test_mode
+    Sanic.test_mode = True
+    Sanic._app_registry.pop("neos-agent", None)
+    try:
+        yield
+    finally:
+        Sanic._app_registry.pop("neos-agent", None)
+        Sanic.test_mode = prev_test_mode
+
+
 def _make_settings(**overrides) -> Settings:
     """Create a Settings instance with test defaults."""
     defaults = {

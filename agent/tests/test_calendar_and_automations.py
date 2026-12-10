@@ -154,8 +154,8 @@ def test_render_ical_feed_escapes_and_includes_valarm():
 
 
 async def test_calendar_event_rsvp_join_event_and_ical_feed_lifecycle(cal_env):
-    start = (dt.datetime.utcnow() + dt.timedelta(days=1)).replace(microsecond=0).isoformat() + "Z"
-    end = (dt.datetime.utcnow() + dt.timedelta(days=1, hours=1)).replace(microsecond=0).isoformat() + "Z"
+    start = (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(days=1)).replace(microsecond=0).isoformat() + "Z"
+    end = (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(days=1, hours=1)).replace(microsecond=0).isoformat() + "Z"
 
     # Ordinary member cannot configure an ecosystem join event
     denied = await _req(
@@ -285,7 +285,7 @@ async def test_alerts_and_automation_rules_dry_run_and_evaluation(cal_env):
     assert outsider_preview.json["match_count"] == 0
 
     # Member creates a due alert on a real ecosystem proposal and evaluator fires both alert + rule idempotently
-    past_target = (dt.datetime.utcnow() - dt.timedelta(minutes=5)).replace(microsecond=0).isoformat() + "Z"
+    past_target = (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(minutes=5)).replace(microsecond=0).isoformat() + "Z"
     foreign_alert = await _req(
         cal_env, "post", "/api/v1/calendar/alerts", as_who="member",
         json_body={

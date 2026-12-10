@@ -27,7 +27,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlalchemy import (
@@ -91,7 +91,10 @@ class GUID(TypeDecorator):
 # --- Base ---
 
 
-# --- Base ---
+def naive_utc_now() -> datetime:
+    """Return current UTC time as a naive datetime for TIMESTAMP WITHOUT TIME ZONE columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 class Base(DeclarativeBase):
     pass

@@ -7,7 +7,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ._base import Base, GUID, TimestampMixin
+from ._base import Base, GUID, TimestampMixin, naive_utc_now
 
 
 class EngagementPreference(TimestampMixin, Base):
@@ -51,10 +51,10 @@ class EngagementEvent(Base):
     domain_id: Mapped[uuid.UUID | None] = mapped_column(GUID())
     team_id: Mapped[uuid.UUID | None] = mapped_column(GUID())
     audience_user_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
-    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
     fanout_cursor: Mapped[str | None] = mapped_column(String(40))
     fanout_complete: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, server_default=func.now(), nullable=False)
 
 
 class EngagementInboxItem(Base):
@@ -66,7 +66,7 @@ class EngagementInboxItem(Base):
     reason_code: Mapped[str] = mapped_column(String(100), nullable=False)
     in_app_visible: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
     read_at: Mapped[datetime | None] = mapped_column(DateTime)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
 
 
 class NotificationContact(Base):
@@ -82,7 +82,7 @@ class NotificationContact(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
     suppressed_at: Mapped[datetime | None] = mapped_column(DateTime)
     suppression_reason: Mapped[str | None] = mapped_column(String(80))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
 
 
 class NotificationChallenge(Base):
@@ -94,7 +94,7 @@ class NotificationChallenge(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime)
     provider_verification_id: Mapped[str | None] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
 
 
 class EngagementPushDevice(TimestampMixin, Base):
@@ -119,7 +119,7 @@ class NotificationDelivery(TimestampMixin, Base):
     device_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), ForeignKey("engagement_push_devices.id"))
     event_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     state: Mapped[str] = mapped_column(String(40), default="pending", nullable=False)
-    due_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    due_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     claim_token: Mapped[str | None] = mapped_column(String(64))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -141,7 +141,7 @@ class NotificationConsumption(Base):
     channel: Mapped[str] = mapped_column(String(20), nullable=False)
     target_key: Mapped[str] = mapped_column(String(80), default="", server_default="", nullable=False)
     delivery_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("notification_deliveries.id"), nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
 
 
 class NotificationWebhookReceipt(Base):
@@ -149,7 +149,7 @@ class NotificationWebhookReceipt(Base):
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
     provider: Mapped[str] = mapped_column(String(30), nullable=False)
     receipt_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
-    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, nullable=False)
 
 
 class NotificationRateLimit(Base):

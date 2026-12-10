@@ -7,7 +7,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ._base import Base, GUID, TimestampMixin
+from ._base import Base, GUID, TimestampMixin, naive_utc_now
 
 
 class GovernanceEvent(TimestampMixin, Base):
@@ -66,7 +66,7 @@ class CalendarFeedToken(Base):
     ecosystem_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=naive_utc_now, server_default=func.now(), nullable=False)
 
 
 class EventAlert(TimestampMixin, Base):

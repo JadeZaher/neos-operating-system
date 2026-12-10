@@ -5,7 +5,7 @@ after the split into per-model files.
 """
 
 # Foundation
-from ._base import Base, GUID, TimestampMixin  # noqa: F401
+from ._base import Base, GUID, TimestampMixin, naive_utc_now  # noqa: F401
 
 # Models
 from .engagement import (

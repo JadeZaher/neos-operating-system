@@ -24,6 +24,7 @@ from neos_agent.db.models import (
     Proposal,
     User,
 )
+import neos_agent.db.course_models  # noqa: F401 — registers quizzes table referenced by quiz_assignments
 
 
 NEOS_CORE_PATH = Path(__file__).resolve().parent.parent.parent / "neos-core"
