@@ -293,8 +293,12 @@ async def sync_level_badge(
             },
         )
         return 200 <= resp.status_code < 300
-    except Exception:
-        logger.warning("Universal Profile level badge sync failed for person_id=%s", person_id, exc_info=True)
+    except Exception as exc:
+        logger.warning(
+            "Universal Profile level badge sync failed for person_id=%s (%s)",
+            person_id,
+            type(exc).__name__,
+        )
         return False
     finally:
         if owns_client:

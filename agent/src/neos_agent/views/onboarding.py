@@ -90,8 +90,8 @@ async def list_onboardings(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             onboardings = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load onboarding list")
+    except Exception as exc:
+        logger.warning("Failed to load onboarding list (%s)", type(exc).__name__)
         onboardings = []
         total = 0
 
@@ -138,8 +138,8 @@ async def ceremony(request: Request, onboarding_id: uuid.UUID):
                     active_page="onboarding",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load ceremony")
+    except Exception as exc:
+        logger.warning("Failed to load ceremony (%s)", type(exc).__name__)
         content = await render(
             "dashboard/onboarding/list.html",
             request=request,

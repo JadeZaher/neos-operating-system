@@ -807,8 +807,8 @@ async def list_conversations(request: Request):
             # Get paginated results
             result = await db.execute(stmt.offset(offset).limit(limit))
             sessions = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load conversation list")
+    except Exception as exc:
+        logger.warning("Failed to load conversation list (%s)", type(exc).__name__)
         return html_response(
             '<div class="px-4 py-8 text-center text-sm text-neos-muted">'
             "Conversations unavailable. Please try again.</div>"

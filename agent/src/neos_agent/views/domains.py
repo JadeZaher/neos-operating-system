@@ -84,8 +84,8 @@ async def list_domains(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             domains = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load domains list")
+    except Exception as exc:
+        logger.warning("Failed to load domains list (%s)", type(exc).__name__)
         domains = []
         total = 0
 
@@ -143,8 +143,8 @@ async def detail(request: Request, domain_id: uuid.UUID):
                 .where(DomainMetric.domain_id == domain_id)
             )
             metrics = metrics_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load domain detail")
+    except Exception as exc:
+        logger.warning("Failed to load domain detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/domains/detail.html",
             request=request,
@@ -188,8 +188,8 @@ async def edit_form(request: Request, domain_id: uuid.UUID):
                     ),
                     status=404,
                 )
-    except Exception:
-        logger.exception("Failed to load domain for editing")
+    except Exception as exc:
+        logger.warning("Failed to load domain for editing (%s)", type(exc).__name__)
         return html(
             await render(
                 "dashboard/domains/form.html",

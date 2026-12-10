@@ -96,8 +96,8 @@ async def member_directory(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             members = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load member directory")
+    except Exception as exc:
+        logger.warning("Failed to load member directory (%s)", type(exc).__name__)
         members = []
         total = 0
 
@@ -160,8 +160,8 @@ async def detail(request: Request, member_id: uuid.UUID):
                 .order_by(MemberStatusTransition.date.desc())
             )
             transitions = transitions_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load member detail")
+    except Exception as exc:
+        logger.warning("Failed to load member detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/members/detail.html",
             request=request,
@@ -202,8 +202,8 @@ async def edit_form(request: Request, member_id: uuid.UUID):
                     ),
                     status=404,
                 )
-    except Exception:
-        logger.exception("Failed to load member for editing")
+    except Exception as exc:
+        logger.warning("Failed to load member for editing (%s)", type(exc).__name__)
         return html(
             await render(
                 "dashboard/members/form.html",

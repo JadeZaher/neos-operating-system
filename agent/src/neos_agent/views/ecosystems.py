@@ -122,8 +122,8 @@ async def list_ecosystems(request: Request):
                 eco = row[0]
                 eco._member_count = row[1]
                 ecosystems.append(eco)
-    except Exception:
-        logger.exception("Failed to load ecosystems list")
+    except Exception as exc:
+        logger.warning("Failed to load ecosystems list (%s)", type(exc).__name__)
         ecosystems = []
         total = 0
 
@@ -189,8 +189,8 @@ async def detail(request: Request, ecosystem_id: uuid.UUID):
                 ecosystem=ecosystem,
                 active_page="ecosystems",
             )
-    except Exception:
-        logger.exception("Failed to load ecosystem detail")
+    except Exception as exc:
+        logger.warning("Failed to load ecosystem detail (%s)", type(exc).__name__)
         content = await render(
             "ecosystems/detail.html",
             request=request,
@@ -270,8 +270,8 @@ async def edit_form(request: Request, ecosystem_id: uuid.UUID):
                 return html(content, status=403)
 
             content = await render("ecosystems/form.html", request=request, ecosystem=ecosystem, active_page="ecosystems")
-    except Exception:
-        logger.exception("Failed to load ecosystem for editing")
+    except Exception as exc:
+        logger.warning("Failed to load ecosystem for editing (%s)", type(exc).__name__)
         return html(
             await render(
                 "ecosystems/form.html",

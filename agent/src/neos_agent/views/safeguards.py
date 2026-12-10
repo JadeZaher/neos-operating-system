@@ -65,8 +65,8 @@ async def dashboard(request: Request):
             count_base = select(func.count()).select_from(GovernanceHealthAudit)
             count_base = _apply_filters(count_base, request, eco_ids)
             total = await session.scalar(count_base) or 0
-    except Exception:
-        logger.exception("Failed to load safeguards dashboard")
+    except Exception as exc:
+        logger.warning("Failed to load safeguards dashboard (%s)", type(exc).__name__)
         latest_audit = None
         recent_audits = []
         total = 0
@@ -99,8 +99,8 @@ async def list_audits(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             audits = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load audits list")
+    except Exception as exc:
+        logger.warning("Failed to load audits list (%s)", type(exc).__name__)
         audits = []
         total = 0
 
@@ -132,8 +132,8 @@ async def audit_detail(request: Request, audit_id: uuid.UUID):
                     active_page="safeguards",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load audit detail")
+    except Exception as exc:
+        logger.warning("Failed to load audit detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/safeguards/dashboard.html",
             request=request,

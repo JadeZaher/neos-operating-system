@@ -61,8 +61,8 @@ async def dashboard(request: Request):
             history_stmt = history_stmt.limit(20)
             history_result = await session.execute(history_stmt)
             history = history_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load emergency dashboard")
+    except Exception as exc:
+        logger.warning("Failed to load emergency dashboard (%s)", type(exc).__name__)
         current_state = None
         history = []
 
@@ -92,8 +92,8 @@ async def detail(request: Request, emergency_id: uuid.UUID):
                     active_page="emergency",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load emergency detail")
+    except Exception as exc:
+        logger.warning("Failed to load emergency detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/emergency/dashboard.html",
             request=request,

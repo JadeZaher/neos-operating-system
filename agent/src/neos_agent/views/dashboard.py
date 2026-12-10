@@ -155,8 +155,8 @@ async def dashboard_home(request: Request):
         async with request.app.ctx.db() as session:
             counts = await _summary_counts(session, ecosystem_ids=eco_ids)
             activity = await _recent_activity(session, ecosystem_ids=eco_ids)
-    except Exception:
-        logger.exception("Failed to load dashboard data")
+    except Exception as exc:
+        logger.warning("Failed to load dashboard data (%s)", type(exc).__name__)
         counts = {
             "agreements": 0, "members": 0, "domains": 0,
             "proposals": 0, "decisions": 0,
@@ -182,8 +182,8 @@ async def dashboard_data(request: Request):
     try:
         async with request.app.ctx.db() as session:
             counts = await _summary_counts(session, ecosystem_ids=eco_ids)
-    except Exception:
-        logger.exception("Failed to load dashboard summary data")
+    except Exception as exc:
+        logger.warning("Failed to load dashboard summary data (%s)", type(exc).__name__)
         counts = {
             "agreements": 0, "members": 0, "domains": 0,
             "proposals": 0, "decisions": 0,
@@ -201,8 +201,8 @@ async def dashboard_activity(request: Request):
     try:
         async with request.app.ctx.db() as session:
             activity = await _recent_activity(session, ecosystem_ids=eco_ids, limit=10)
-    except Exception:
-        logger.exception("Failed to load activity feed")
+    except Exception as exc:
+        logger.warning("Failed to load activity feed (%s)", type(exc).__name__)
         activity = []
 
     fragment = await render("dashboard/_activity_feed.html", request=request, activity=activity)

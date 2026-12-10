@@ -420,5 +420,5 @@ async def broadcast_committed(session):
     for recipients, sender_id, payload in events:
         try:
             await connection_manager.broadcast_to_participants(recipients, payload, exclude_member_id=sender_id)
-        except Exception:
-            logger.debug("Messaging delivery notification unavailable", exc_info=True)
+        except Exception as exc:
+            logger.debug("Messaging delivery notification unavailable (%s)", type(exc).__name__)

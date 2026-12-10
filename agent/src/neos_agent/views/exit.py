@@ -67,8 +67,8 @@ async def list_exits(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             exits = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load exit list")
+    except Exception as exc:
+        logger.warning("Failed to load exit list (%s)", type(exc).__name__)
         exits = []
         total = 0
 
@@ -118,8 +118,8 @@ async def detail(request: Request, exit_uuid: uuid.UUID):
                     active_page="exit",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load exit detail")
+    except Exception as exc:
+        logger.warning("Failed to load exit detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/exit/detail.html",
             request=request,
@@ -160,8 +160,8 @@ async def filter_exits(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             exits = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to filter exits")
+    except Exception as exc:
+        logger.warning("Failed to filter exits (%s)", type(exc).__name__)
         exits = []
         total = 0
 

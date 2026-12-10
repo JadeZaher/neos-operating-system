@@ -90,8 +90,8 @@ async def list_proposals(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             proposals = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load proposals list")
+    except Exception as exc:
+        logger.warning("Failed to load proposals list (%s)", type(exc).__name__)
         proposals = []
         total = 0
 
@@ -139,8 +139,8 @@ async def detail(request: Request, proposal_id: uuid.UUID):
                     error="Proposal not found.",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load proposal detail")
+    except Exception as exc:
+        logger.warning("Failed to load proposal detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/proposals/detail.html",
             request=request,
@@ -191,8 +191,8 @@ async def advice_tab(request: Request, proposal_id: uuid.UUID):
                 )
                 entries = entries_result.scalars().all()
                 all_entries.extend(entries)
-    except Exception:
-        logger.exception("Failed to load advice data")
+    except Exception as exc:
+        logger.warning("Failed to load advice data (%s)", type(exc).__name__)
         return html("<div>Failed to load advice data.</div>")
 
     fragment = await render(
@@ -242,8 +242,8 @@ async def consent_tab(request: Request, proposal_id: uuid.UUID):
                 )
                 participants = participants_result.scalars().all()
                 all_participants.extend(participants)
-    except Exception:
-        logger.exception("Failed to load consent data")
+    except Exception as exc:
+        logger.warning("Failed to load consent data (%s)", type(exc).__name__)
         return html("<div>Failed to load consent data.</div>")
 
     fragment = await render(
@@ -281,8 +281,8 @@ async def test_tab(request: Request, proposal_id: uuid.UUID):
                 .order_by(TestReport.created_at.desc())
             )
             test_reports = reports_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load test data")
+    except Exception as exc:
+        logger.warning("Failed to load test data (%s)", type(exc).__name__)
         return html("<div>Failed to load test data.</div>")
 
     fragment = await render(

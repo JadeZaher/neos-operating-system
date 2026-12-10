@@ -97,8 +97,8 @@ async def browse_decisions(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             decisions = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load decisions")
+    except Exception as exc:
+        logger.warning("Failed to load decisions (%s)", type(exc).__name__)
         decisions = []
         total = 0
 
@@ -148,8 +148,8 @@ async def search_results(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             decisions = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to search decisions")
+    except Exception as exc:
+        logger.warning("Failed to search decisions (%s)", type(exc).__name__)
         decisions = []
         total = 0
 
@@ -199,8 +199,8 @@ async def detail(request: Request, decision_id: uuid.UUID):
                 .where(DecisionSemanticTag.decision_record_id == decision_id)
             )
             tags = tags_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load decision detail")
+    except Exception as exc:
+        logger.warning("Failed to load decision detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/decisions/detail.html",
             request=request,

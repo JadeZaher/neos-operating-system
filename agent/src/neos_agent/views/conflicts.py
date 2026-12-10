@@ -86,8 +86,8 @@ async def list_conflicts(request: Request):
     try:
         async with request.app.ctx.db() as session:
             conflicts, total, offset, limit = await _visible_page(session, request)
-    except Exception:
-        logger.exception("Failed to load conflicts list")
+    except Exception as exc:
+        logger.warning("Failed to load conflicts list (%s)", type(exc).__name__)
         conflicts = []
         total = 0
 
@@ -149,8 +149,8 @@ async def detail(request: Request, conflict_uuid: uuid.UUID):
                 .order_by(RepairAgreementRecord.created_at.desc())
             )
             repairs = repairs_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load conflict detail")
+    except Exception as exc:
+        logger.warning("Failed to load conflict detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/conflicts/detail.html",
             request=request,
@@ -191,8 +191,8 @@ async def filter_conflicts(request: Request):
     try:
         async with request.app.ctx.db() as session:
             conflicts, total, offset, limit = await _visible_page(session, request)
-    except Exception:
-        logger.exception("Failed to filter conflicts")
+    except Exception as exc:
+        logger.warning("Failed to filter conflicts (%s)", type(exc).__name__)
         conflicts = []
         total = 0
 

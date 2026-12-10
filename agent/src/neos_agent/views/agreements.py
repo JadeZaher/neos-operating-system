@@ -85,8 +85,8 @@ async def list_agreements(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             agreements = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load agreements list")
+    except Exception as exc:
+        logger.warning("Failed to load agreements list (%s)", type(exc).__name__)
         agreements = []
         total = 0
 
@@ -130,8 +130,8 @@ async def detail(request: Request, agreement_id: uuid.UUID):
                     error="Agreement not found.",
                 )
                 return html(content, status=404)
-    except Exception:
-        logger.exception("Failed to load agreement detail")
+    except Exception as exc:
+        logger.warning("Failed to load agreement detail (%s)", type(exc).__name__)
         content = await render(
             "dashboard/agreements/detail.html",
             request=request,
@@ -167,8 +167,8 @@ async def edit_form(request: Request, agreement_id: uuid.UUID):
                     ),
                     status=404,
                 )
-    except Exception:
-        logger.exception("Failed to load agreement for editing")
+    except Exception as exc:
+        logger.warning("Failed to load agreement for editing (%s)", type(exc).__name__)
         return html(
             await render(
                 "dashboard/agreements/form.html",
@@ -235,8 +235,8 @@ async def history(request: Request, agreement_id: uuid.UUID):
                 .order_by(AgreementRatificationRecord.date.desc())
             )
             ratifications = ratifications_result.scalars().all()
-    except Exception:
-        logger.exception("Failed to load agreement history")
+    except Exception as exc:
+        logger.warning("Failed to load agreement history (%s)", type(exc).__name__)
         return html(
             await render(
                 "dashboard/agreements/detail.html",
@@ -275,8 +275,8 @@ async def filter_agreements(request: Request):
             stmt = stmt.offset(offset).limit(limit)
             result = await session.execute(stmt)
             agreements = result.scalars().all()
-    except Exception:
-        logger.exception("Failed to filter agreements")
+    except Exception as exc:
+        logger.warning("Failed to filter agreements (%s)", type(exc).__name__)
         agreements = []
         total = 0
 

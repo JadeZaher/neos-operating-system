@@ -617,20 +617,9 @@ async def test_cron_tasks_redact_db_exceptions(caplog):
     assert "CRON_DB_SECRET_XYZ" not in caplog.text
 
 
-def test_hardened_modules_have_no_logger_exception_calls():
-    hardened_paths = [
-        *sorted((SRC_ROOT / "api").rglob("*.py")),
-        *sorted((SRC_ROOT / "agent").rglob("*.py")),
-        SRC_ROOT / "auth" / "routes.py",
-        SRC_ROOT / "messaging" / "routes.py",
-        SRC_ROOT / "services" / "cron.py",
-        SRC_ROOT / "services" / "bridge_link.py",
-        SRC_ROOT / "skills" / "pipeline_executor.py",
-        SRC_ROOT / "integrations" / "azoa" / "worker.py",
-        SRC_ROOT / "main.py",
-    ]
+def test_no_logger_exception_or_exc_info_across_neos_agent():
     violations: list[str] = []
-    for path in hardened_paths:
+    for path in sorted(SRC_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _is_log_or_print_call(node):
@@ -716,3 +705,39 @@ async def test_governance_tool_crash_redacts_exception_details(caplog):
     assert result == {"success": False, "error": "Tool failed: RuntimeError"}
     assert "RuntimeError" in caplog.text
     assert "TOOL_SECRET_DSN_999" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_universal_profile_level_sync_redacts_transport_exception(caplog):
+    from neos_agent.services.universal_profile import sync_level_badge
+
+    def _mock_transport(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("https://user:UP_SECRET_999@up.internal/level", request=request)
+
+    settings = SimpleNamespace(UP_CONNECTION_CODE="code-1", UP_API="https://up.example/api/v1/up", UP_SITE="neos")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_mock_transport)) as client:
+        with caplog.at_level(logging.WARNING, logger="neos_agent.services.universal_profile"):
+            ok = await sync_level_badge(settings, person_id="person-1", level="Builder", http_client=client)
+
+    assert ok is False
+    assert "ConnectError" in caplog.text
+    assert "UP_SECRET_999" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_member_messaging_broadcast_redacts_exception_even_at_debug(caplog):
+    import uuid
+    from neos_agent.messaging.connections import connection_manager
+    from neos_agent.services.member_messaging import broadcast_committed
+
+    session = SimpleNamespace(info={"member_message_events": [([uuid.uuid4()], uuid.uuid4(), {"kind": "msg"})]})
+    with patch.object(
+        connection_manager,
+        "broadcast_to_participants",
+        AsyncMock(side_effect=RuntimeError("WS_SECRET_TOKEN_999")),
+    ):
+        with caplog.at_level(logging.DEBUG, logger="neos_agent.services.member_messaging"):
+            await broadcast_committed(session)
+
+    assert "RuntimeError" in caplog.text
+    assert "WS_SECRET_TOKEN_999" not in caplog.text
