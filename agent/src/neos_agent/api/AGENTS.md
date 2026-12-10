@@ -341,6 +341,7 @@ in `tests/test_api_contracts.py` is the executable version of the examples.
 | `helpers.parse_json_object` | `parse_json_object(request) -> dict[str, Any]` | `request.json or {}` letting arrays/scalars or malformed JSON trigger 500s |
 | `helpers.validate_body` | `validate_body(raw, Schema, *, error_message="Invalid request") -> Schema` | `except Exception as e: ... f"Invalid request: {e}"` leaks |
 | `helpers.parse_body` | `parse_body(request, Schema, *, error_message="Invalid request") -> Schema` | repeated JSON object parsing + Pydantic validation boilerplate |
+| `helpers.str_field` | `str_field(body, key, default="") -> str` | `body.get(key, "").strip()` crashing 500 on non-string or null JSON values |
 | `helpers.parse_pagination` | `parse_pagination(request, default=25, cap=100) -> Page` (`page`, `per_page`, `offset`) | `?page=abc` -> 500 |
 | `auth.ecosystem_scope` | `restrict_to_ecosystems(stmt, Model, ecosystem_ids, *, include_shared=True)`; `EcosystemScope.filter(stmt, Model)` | fail-open `if eco_ids:` filters |
 

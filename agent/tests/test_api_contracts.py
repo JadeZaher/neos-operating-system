@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
 from neos_agent.api.auth import auth_api_bp
+from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
+from neos_agent.api.domains import domains_api_bp
 from neos_agent.api.errors import ApiError, get_scoped_or_404, register_api_errors
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
 from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
@@ -211,6 +213,9 @@ def _probe_app(session_factory) -> Sanic:
     app.blueprint(node_admin_api_bp)
     app.blueprint(teams_api_bp)
     app.blueprint(auth_api_bp)
+    app.blueprint(calendar_api_bp)
+    app.blueprint(automations_api_bp)
+    app.blueprint(domains_api_bp)
     return app
 
 
@@ -803,5 +808,97 @@ def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "set":
                 if len(node.args) == 1 and _is_request_json(node.args[0]):
                     offenders.append(f"{py_file.name}:L{node.lineno} unguarded `set(request.json)`")
+
+    assert offenders == []
+
+
+@pytest.mark.parametrize("path, payload", [
+    ("/api/v1/auth/challenge", {"did": None}),
+    ("/api/v1/auth/challenge", {"did": 123}),
+    ("/api/v1/auth/verify", {"did": None, "challenge": 123, "signature": []}),
+    ("/api/v1/auth/register", {"username": 123, "password": 456}),
+    ("/api/v1/auth/register", {"username": "valid_user", "password": 12345678}),
+    ("/api/v1/calendar/feed-tokens", {"ecosystem_ids": ["not-a-uuid"]}),
+    ("/api/v1/calendar/alerts", {"source_kind": "proposal", "source_id": str(PROPOSAL_IDS["A1"]), "target_at": "not-a-date"}),
+    ("/api/v1/calendar/alerts", {"source_kind": "proposal", "source_id": str(PROPOSAL_IDS["A1"]), "ecosystem_id": 0}),
+    ("/api/v1/automations", {"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification", "trigger_config": "bad"}),
+    ("/api/v1/automations", {"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification", "ecosystem_id": 0}),
+    (f"/api/v1/domains/{uuid.uuid4()}/quizzes/assign", {"quiz_id": 123}),
+])
+async def test_api_handlers_reject_non_string_and_invalid_typed_fields_with_400(probe, path, payload):
+    _, response = await probe.app.asgi_client.post(
+        path,
+        json=payload,
+        headers={"x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert isinstance(response.json, dict) and "error" in response.json
+
+
+async def test_update_automation_rule_rejects_non_object_configs_with_400(probe):
+    _, created = await probe.app.asgi_client.post(
+        "/api/v1/automations",
+        json={"name": "rule", "trigger_type": "event_starting_soon", "action_type": "send_notification"},
+        headers={"x-test-as": "ada"},
+    )
+    assert created.status == 201
+    rule_id = created.json["id"]
+
+    for payload, expected in (
+        ({"trigger_config": "bad"}, "'trigger_config' must be an object"),
+        ({"action_config": ["bad"]}, "'action_config' must be an object"),
+    ):
+        _, updated = await probe.app.asgi_client.put(
+            f"/api/v1/automations/{rule_id}",
+            json=payload,
+            headers={"x-test-as": "ada"},
+        )
+        assert updated.status == 400
+        assert updated.json == {"error": expected}
+
+
+def test_api_handlers_never_strip_unchecked_body_fields():
+    api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
+    offenders: list[str] = []
+
+    def _is_body_get(node: ast.AST) -> bool:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "body"
+            and node.func.attr == "get"
+        ):
+            return True
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+            return any(_is_body_get(v) for v in node.values)
+        return False
+
+    def _has_str_guard(ifexp: ast.IfExp) -> bool:
+        return (
+            isinstance(ifexp.test, ast.Call)
+            and isinstance(ifexp.test.func, ast.Name)
+            and ifexp.test.func.id == "isinstance"
+            and len(ifexp.test.args) == 2
+            and isinstance(ifexp.test.args[1], ast.Name)
+            and ifexp.test.args[1].id == "str"
+        )
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+        guarded_nodes: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.IfExp) and _has_str_guard(node):
+                for sub in ast.walk(node.body):
+                    guarded_nodes.add(id(sub))
+        for node in ast.walk(tree):
+            if (
+                id(node) not in guarded_nodes
+                and isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "strip"
+                and _is_body_get(node.func.value)
+            ):
+                offenders.append(f"{py_file.name}:L{node.lineno} unchecked .strip() on body.get(...)")
 
     assert offenders == []

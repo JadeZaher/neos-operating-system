@@ -27,7 +27,7 @@ from neos_agent.services.member_messaging import owner_contact
 
 from .errors import ApiError
 from .guards import authenticated, caller_in, caller_user_id
-from .helpers import _escape_like, parse_body, parse_json_object, parse_pagination, require_auth_user, validate_body
+from .helpers import _escape_like, parse_body, parse_json_object, parse_pagination, require_auth_user, str_field, validate_body
 from .policy import can_administer_ecosystem, can_manage_onboarding, can_update_ecosystem
 from .schemas import (
     EcosystemCreateRequest,
@@ -550,8 +550,10 @@ async def assign_quiz_to_ecosystem(request: Request, ecosystem_id: uuid.UUID):
     Returns JSON: {"status": "assigned", "quiz_id": "...", "is_entry_quiz": ...}
     """
     body = parse_json_object(request)
-    quiz_id_str = body.get("quiz_id")
+    quiz_id_str = str_field(body, "quiz_id")
     is_entry_quiz = body.get("is_entry_quiz", False)
+    if not isinstance(is_entry_quiz, bool):
+        raise ApiError(400, "is_entry_quiz must be true or false")
 
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")
@@ -609,7 +611,7 @@ async def unassign_quiz_from_ecosystem(request: Request, ecosystem_id: uuid.UUID
     Clears the quiz's ecosystem_id and is_entry_quiz flag.
     """
     body = parse_json_object(request)
-    quiz_id_str = body.get("quiz_id")
+    quiz_id_str = str_field(body, "quiz_id")
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")
 

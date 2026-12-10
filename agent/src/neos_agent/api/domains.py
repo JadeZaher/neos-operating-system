@@ -41,7 +41,7 @@ from neos_agent.db.models import (
 from neos_agent.db.course_models import Quiz, QuizResult
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_ecosystem_ids, apply_ecosystem_name_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter, validate_body
+from neos_agent.api.helpers import get_ecosystem_ids, apply_ecosystem_name_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter, str_field, validate_body
 from neos_agent.api.policy import can_create_domain, can_edit_domain, is_domain_steward, is_profile_admin
 from neos_agent.api.policy import can_change_domain_authority, is_active_member_in  # G-Maint
 from neos_agent.api.policy import can_manage_onboarding  # domain quiz results
@@ -561,8 +561,10 @@ async def assign_quiz_to_domain(request: Request, domain_id_a: uuid.UUID):
     Accepts JSON: {"quiz_id": "...", "is_entry_quiz": true/false}
     """
     body = parse_json_object(request)
-    quiz_id_str = body.get("quiz_id")
+    quiz_id_str = str_field(body, "quiz_id")
     is_entry = body.get("is_entry_quiz", False)
+    if not isinstance(is_entry, bool):
+        raise ApiError(400, "is_entry_quiz must be true or false")
 
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")
@@ -613,7 +615,7 @@ async def unassign_quiz_from_domain(request: Request, domain_id_u: uuid.UUID):
     Accepts JSON: {"quiz_id": "..."}
     """
     body = parse_json_object(request)
-    quiz_id_str = body.get("quiz_id")
+    quiz_id_str = str_field(body, "quiz_id")
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")
 

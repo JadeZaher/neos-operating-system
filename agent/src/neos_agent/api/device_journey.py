@@ -24,7 +24,7 @@ from sanic.request import Request
 from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import parse_json_object, require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user, str_field
 from neos_agent.auth.middleware import make_session_cookie
 from neos_agent.db.models import AuthSession, UserDeviceKey
 from neos_agent.services.device_journey import (
@@ -91,7 +91,7 @@ async def guest_touch(request: Request):
 async def device_challenge(request: Request):
     """POST /api/v1/journey-device/challenge -- Issue a short-lived challenge for an Ed25519 or P-256 did:key."""
     body = parse_json_object(request)
-    did = (body.get("did") or body.get("pubkey_did") or "").strip()
+    did = str_field(body, "did") or str_field(body, "pubkey_did")
     if not did:
         raise ApiError(400, "did is required")
 

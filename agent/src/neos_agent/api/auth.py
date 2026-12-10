@@ -29,8 +29,9 @@ from neos_agent.auth.middleware import make_session_cookie, verify_session_cooki
 from neos_agent.db.models import AuthChallenge, AuthSession, Ecosystem, Member, User
 from neos_agent.services.agreement_consent import missing_agreement_consents
 from neos_agent.services.member_lifecycle import SIGNUP, counts_as_member, place_member
+from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import default_member
-from neos_agent.api.helpers import home_ecosystem_id, parse_body, parse_json_object  # FX-Onboard: sign-up prefers the pinned home
+from neos_agent.api.helpers import home_ecosystem_id, parse_body, parse_json_object, str_field  # FX-Onboard: sign-up prefers the pinned home
 from neos_agent.api.policy import can_administer_ecosystem  # FX-Onboard: /auth/me `is_steward` per ecosystem
 
 from .schemas import (
@@ -285,7 +286,7 @@ async def api_challenge(request: Request):
     if limited is not None:
         return limited
     body = parse_json_object(request)
-    did = body.get("did", "").strip()
+    did = str_field(body, "did")
 
     if not did or not did.startswith("did:key:z"):
         return json({"error": "Invalid DID format"}, status=400)
@@ -313,10 +314,10 @@ async def api_verify(request: Request):
     Returns JSON: AuthVerifyResponse with member info + sets neos_session cookie.
     """
     body = parse_json_object(request)
-    did = body.get("did", "").strip()
-    challenge_hex = body.get("challenge", "").strip()
-    signature_hex = body.get("signature", "").strip()
-    display_name = body.get("display_name", "").strip()
+    did = str_field(body, "did")
+    challenge_hex = str_field(body, "challenge")
+    signature_hex = str_field(body, "signature")
+    display_name = str_field(body, "display_name")
 
     if not all([did, challenge_hex, signature_hex]):
         return json({"error": "Missing required fields"}, status=400)
@@ -658,9 +659,12 @@ async def api_register(request: Request):
     if limited is not None:
         return limited
     body = parse_json_object(request)
-    username = (body.get("username") or "").strip()
-    password = body.get("password") or ""
-    display_name = (body.get("display_name") or "").strip()
+    username = str_field(body, "username")
+    raw_password = body.get("password")
+    if raw_password is not None and not isinstance(raw_password, str):
+        raise ApiError(400, "'password' must be a string")
+    password = raw_password or ""
+    display_name = str_field(body, "display_name")
 
     if not username or not password:
         return json({"error": "Username and password are required"}, status=400)
@@ -795,9 +799,9 @@ async def api_did_link(request: Request):
         return json({"error": "Authentication required"}, status=401)
 
     body = parse_json_object(request)
-    did = (body.get("did") or "").strip()
-    challenge_hex = (body.get("challenge") or "").strip()
-    signature_hex = (body.get("signature") or "").strip()
+    did = str_field(body, "did")
+    challenge_hex = str_field(body, "challenge")
+    signature_hex = str_field(body, "signature")
 
     if not all([did, challenge_hex, signature_hex]):
         return json({"error": "Missing required fields"}, status=400)

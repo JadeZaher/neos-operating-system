@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, str_field
 from neos_agent.api.policy import is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.db.models import (
@@ -173,7 +173,7 @@ async def api_import_canon_pack(request: Request, pack_slug: str):
 async def api_review_petition(request: Request, petition_id: uuid.UUID):
     """Accept or decline a Pool join petition (closed side-door invariant)."""
     body = _body(request)
-    decision = (body.get("decision") or "").strip().lower()
+    decision = str_field(body, "decision").lower()
     if decision not in ("accept", "decline"):
         raise ApiError(400, "decision must be 'accept' or 'decline'")
 
@@ -318,7 +318,7 @@ async def api_list_charters(request: Request):
 async def api_create_charter(request: Request):
     """Create a Pool draft Circle Charter in the target ecosystem."""
     body = _body(request)
-    title = (body.get("title") or "").strip()
+    title = str_field(body, "title")
     if not title:
         raise ApiError(400, "title is required")
 
@@ -537,7 +537,7 @@ async def api_promote_charter(request: Request, charter_id: uuid.UUID):
 async def api_toggle_solution_mark(request: Request, charter_id: uuid.UUID):
     """Toggle a charter member's mark on a solution (allowed even on locked official charters)."""
     body = _body(request)
-    solution_key = (body.get("solution_key") or "").strip()
+    solution_key = str_field(body, "solution_key")
     if not solution_key:
         raise ApiError(400, "solution_key is required")
 

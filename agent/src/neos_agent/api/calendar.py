@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+from typing import Any
 import uuid
 
 from sanic import Blueprint, Request, json, text
@@ -9,7 +10,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import caller_in
-from neos_agent.api.helpers import parse_json_object, require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user, str_field
 from neos_agent.api.policy import can_administer_ecosystem, is_active_member_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.db.models import (
@@ -62,6 +63,19 @@ def _parse_iso_dt(value: str | None, field: str) -> _dt.datetime:
     except ValueError:
         raise ApiError(400, f"Invalid '{field}' datetime format") from None
     return _dates.naive_utc(parsed)
+
+
+def _optional_uuid_field(body: dict[str, Any], key: str) -> uuid.UUID | None:
+    """Parse an optional UUID field (`None`/"" -> None; non-string or invalid -> 400)."""
+    raw = body.get(key)
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        raise ApiError(400, f"Invalid {key}")
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise ApiError(400, f"Invalid {key}") from None
 
 
 def _public_base_url(request: Request) -> str:
@@ -158,19 +172,8 @@ async def create_governance_event(request: Request):
     if join_stage not in JOIN_STAGES:
         raise ApiError(400, f"Unsupported join_stage: {join_stage}")
 
-    domain_id = None
-    if body.get("domain_id"):
-        try:
-            domain_id = uuid.UUID(str(body["domain_id"]))
-        except ValueError:
-            raise ApiError(400, "Invalid domain_id") from None
-
-    linked_record_id = None
-    if body.get("linked_record_id"):
-        try:
-            linked_record_id = uuid.UUID(str(body["linked_record_id"]))
-        except ValueError:
-            raise ApiError(400, "Invalid linked_record_id") from None
+    domain_id = _optional_uuid_field(body, "domain_id")
+    linked_record_id = _optional_uuid_field(body, "linked_record_id")
 
     async with request.app.ctx.db() as db:
         caller = await caller_in(db, request, ecosystem_id)
@@ -482,7 +485,10 @@ async def create_feed_token(request: Request):
     if eco_ids_raw is not None:
         if not isinstance(eco_ids_raw, list):
             raise ApiError(400, "'ecosystem_ids' must be a list of UUIDs")
-        eco_ids = [str(uuid.UUID(str(eid))) for eid in eco_ids_raw]
+        try:
+            eco_ids = [str(uuid.UUID(str(eid))) for eid in eco_ids_raw]
+        except (ValueError, TypeError):
+            raise ApiError(400, "'ecosystem_ids' must be a list of UUIDs") from None
 
     raw_token, token_hash = generate_feed_token()
     async with request.app.ctx.db() as db:
@@ -635,13 +641,8 @@ async def create_event_alert(request: Request):
     if invalid_ch:
         raise ApiError(400, f"Unsupported alert channels: {', '.join(sorted(invalid_ch))}")
 
-    title = str(body.get("title") or "").strip()
-    ecosystem_id = None
-    if body.get("ecosystem_id"):
-        try:
-            ecosystem_id = uuid.UUID(str(body["ecosystem_id"]))
-        except ValueError:
-            raise ApiError(400, "Invalid ecosystem_id") from None
+    title = str_field(body, "title")
+    ecosystem_id = _optional_uuid_field(body, "ecosystem_id")
 
     async with request.app.ctx.db() as db:
         member_rows = list(
@@ -707,13 +708,13 @@ async def create_event_alert(request: Request):
             if source_row is None:
                 raise ApiError(404, f"{source_kind.replace('_', ' ').capitalize()} not found")
             ecosystem_id = ecosystem_id or getattr(source_row, "ecosystem_id", None)
-            if not body.get("target_at"):
+            raw_target = str_field(body, "target_at")
+            if not raw_target:
                 raise ApiError(400, "'target_at' (ISO datetime or YYYY-MM-DD) is required for commitment alerts")
-            raw_target = str(body["target_at"])
-            if len(raw_target) == 10:
-                target_dt = _dt.datetime.fromisoformat(f"{raw_target}T09:00:00")
-            else:
-                target_dt = _parse_iso_dt(raw_target, "target_at")
+            target_dt = _parse_iso_dt(
+                f"{raw_target}T09:00:00" if len(raw_target) == 10 else raw_target,
+                "target_at",
+            )
             fire_at = target_dt - _dt.timedelta(minutes=remind_before)
             if not title:
                 title = getattr(source_row, "title", None) or f"Governance {source_kind} reminder"
@@ -812,12 +813,7 @@ async def create_automation_rule(request: Request):
     if action_type not in AUTOMATION_ACTIONS:
         raise ApiError(400, f"Unsupported action_type: {action_type}")
 
-    ecosystem_id = None
-    if body.get("ecosystem_id"):
-        try:
-            ecosystem_id = uuid.UUID(str(body["ecosystem_id"]))
-        except ValueError:
-            raise ApiError(400, "Invalid ecosystem_id") from None
+    ecosystem_id = _optional_uuid_field(body, "ecosystem_id")
 
     async with request.app.ctx.db() as db:
         if scope == "ecosystem":
@@ -831,6 +827,13 @@ async def create_automation_rule(request: Request):
             if not is_active_member_in(caller, ecosystem_id):
                 raise ApiError(403, "You can only scope personal automation rules to ecosystems where you are an active member")
 
+        raw_trigger = body.get("trigger_config")
+        if raw_trigger is not None and not isinstance(raw_trigger, dict):
+            raise ApiError(400, "'trigger_config' must be an object")
+        raw_action = body.get("action_config")
+        if raw_action is not None and not isinstance(raw_action, dict):
+            raise ApiError(400, "'action_config' must be an object")
+
         rule = AutomationRule(
             id=uuid.uuid4(),
             owner_user_id=user.id,
@@ -839,9 +842,9 @@ async def create_automation_rule(request: Request):
             name=name,
             description=(str(body.get("description")).strip() if body.get("description") else None),
             trigger_type=trigger_type,
-            trigger_config=dict(body.get("trigger_config") or {}),
+            trigger_config=dict(raw_trigger or {}),
             action_type=action_type,
-            action_config=dict(body.get("action_config") or {"channels": ["in_app"]}),
+            action_config=dict(raw_action or {"channels": ["in_app"]}),
             enabled=bool(body.get("enabled", True)),
         )
         db.add(rule)
@@ -869,14 +872,7 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
                 raise ApiError(400, f"Unsupported scope: {sc}")
             rule.scope = sc
         if "ecosystem_id" in body:
-            raw_eid = body["ecosystem_id"]
-            if raw_eid in (None, ""):
-                rule.ecosystem_id = None
-            else:
-                try:
-                    rule.ecosystem_id = uuid.UUID(str(raw_eid))
-                except ValueError:
-                    raise ApiError(400, "Invalid ecosystem_id") from None
+            rule.ecosystem_id = _optional_uuid_field(body, "ecosystem_id")
         if rule.scope == "ecosystem":
             if rule.ecosystem_id is None:
                 raise ApiError(400, "'ecosystem_id' is required for ecosystem-scoped automation rules")
@@ -900,15 +896,19 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
             if tt not in AUTOMATION_TRIGGERS:
                 raise ApiError(400, f"Unsupported trigger_type: {tt}")
             rule.trigger_type = tt
-        if "trigger_config" in body and isinstance(body["trigger_config"], dict):
-            rule.trigger_config = body["trigger_config"]
+        if "trigger_config" in body:
+            if not isinstance(body["trigger_config"], dict):
+                raise ApiError(400, "'trigger_config' must be an object")
+            rule.trigger_config = dict(body["trigger_config"])
         if "action_type" in body:
             at = str(body["action_type"]).strip().lower()
             if at not in AUTOMATION_ACTIONS:
                 raise ApiError(400, f"Unsupported action_type: {at}")
             rule.action_type = at
-        if "action_config" in body and isinstance(body["action_config"], dict):
-            rule.action_config = body["action_config"]
+        if "action_config" in body:
+            if not isinstance(body["action_config"], dict):
+                raise ApiError(400, "'action_config' must be an object")
+            rule.action_config = dict(body["action_config"])
         if "enabled" in body:
             rule.enabled = bool(body["enabled"])
 

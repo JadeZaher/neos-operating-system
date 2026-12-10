@@ -45,7 +45,7 @@ from .agreement_vocabulary import (
 from neos_agent.services import dates
 from .errors import ApiError, get_scoped_or_404
 from .guards import authenticated, caller_in, reachable_ecosystem_ids
-from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, validate_body
+from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, str_field, validate_body
 from .policy import can_conduct_agreement_ceremony, can_register_agreement, is_active_member_in, is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.services.agreement_consent import (
@@ -776,7 +776,7 @@ async def status_transition(request: Request, agreement_id: uuid.UUID):
     Returns JSON: AgreementDetail plus auto_transitions (and decision_record_id when minted).
     """
     body = parse_json_object(request)
-    new_status = body.get("status")
+    new_status = str_field(body, "status")
     if not new_status:
         raise ApiError(400, "\"status\" field is required")
     try:
@@ -1267,7 +1267,7 @@ async def rollback_agreement(request: Request, agreement_id: uuid.UUID, version_
 async def initiate_emergency_archive(request: Request, agreement_id: uuid.UUID):
     """POST /api/v1/agreements/:id/initiate-archive -- Steward A initiates 2-distinct-steward archival."""
     body = parse_json_object(request)
-    reason = (body.get("reason") or "").strip()
+    reason = str_field(body, "reason")
     if len(reason) < 8:
         raise ApiError(400, "A written reason (at least 8 characters) is required to initiate archival")
 
@@ -1303,7 +1303,7 @@ async def initiate_emergency_archive(request: Request, agreement_id: uuid.UUID):
 async def confirm_emergency_archive(request: Request, agreement_id: uuid.UUID):
     """POST /api/v1/agreements/:id/confirm-archive -- Steward B (!= Steward A) confirms archival, recording DecisionRecord + removal_log."""
     body = parse_json_object(request)
-    note = (body.get("note") or "").strip() or None
+    note = str_field(body, "note") or None
 
     async with request.app.ctx.db() as db:
         agreement = await get_scoped_or_404(

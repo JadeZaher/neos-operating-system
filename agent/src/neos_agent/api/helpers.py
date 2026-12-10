@@ -320,3 +320,13 @@ def parse_body(
 ) -> _BodyModel:
     """Parse `request` as a JSON object and validate against `schema`."""
     return validate_body(parse_json_object(request), schema, error_message=error_message)
+
+
+def str_field(body: dict[str, Any], key: str, default: str = "") -> str:
+    """Return stripped string `body[key]` (or `default` when absent/None); raise ApiError(400) on non-string values."""
+    value = body.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ApiError(400, f"'{key}' must be a string")
+    return value.strip()

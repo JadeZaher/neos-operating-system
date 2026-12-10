@@ -30,7 +30,7 @@ from neos_agent.services.member_messaging import owner_contact
 
 from .errors import ApiError
 from .guards import JOIN_REQUIRED, authenticated, caller_in, caller_in_or_join_required
-from .helpers import parse_json_object
+from .helpers import parse_json_object, str_field
 from .policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -228,11 +228,11 @@ async def get_journey_map(request: Request, journey_map_id: uuid.UUID):
 async def create_journey_map(request: Request, ecosystem_id: uuid.UUID):
     """POST -- Create a new journey map for an ecosystem."""
     body = parse_json_object(request)
-    title = (body.get("title") or "").strip()
+    title = str_field(body, "title")
     if not title:
         return json({"error": "title is required"}, status=400)
 
-    raw_slug = body.get("slug") or title
+    raw_slug = str_field(body, "slug") or title
     slug = re.sub(r"[^a-z0-9]+", "-", raw_slug.lower()).strip("-")[:200]
     content_sequence = body.get("content_sequence", [])
     if not isinstance(content_sequence, list):

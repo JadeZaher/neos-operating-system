@@ -35,7 +35,7 @@ from neos_agent.db.models import (
 )
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import apply_ecosystem_name_filter, build_search_filter, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, validate_body
+from neos_agent.api.helpers import apply_ecosystem_name_filter, build_search_filter, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, str_field, validate_body
 from neos_agent.api.policy import (
     can_manage_proposal,
     can_participate,
@@ -1126,9 +1126,9 @@ async def create_proposal_template(request: Request):
     except ValueError:
         raise ApiError(400, "ecosystem_id must be a valid UUID") from None
 
-    slug = (body.get("slug") or "").strip().lower()
-    name = (body.get("name") or "").strip()
-    proposal_type = (body.get("proposal_type") or "policy").strip()
+    slug = str_field(body, "slug").lower()
+    name = str_field(body, "name")
+    proposal_type = str_field(body, "proposal_type", "policy") or "policy"
     fields = body.get("fields")
     if not slug or not name:
         raise ApiError(400, "slug and name are required")
@@ -1155,7 +1155,7 @@ async def create_proposal_template(request: Request):
             slug=slug,
             name=name,
             proposal_type=proposal_type,
-            description=(body.get("description") or "").strip() or None,
+            description=str_field(body, "description") or None,
             fields=fields,
             is_active=True,
         )
@@ -1187,9 +1187,9 @@ async def list_alternatives(request: Request, proposal_id: uuid.UUID):
 async def create_alternative(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/alternatives -- Propose a structured counter-proposal during advice or consent."""
     body = parse_json_object(request)
-    title = (body.get("title") or "").strip()
-    proposed_change = (body.get("proposed_change") or "").strip()
-    rationale = (body.get("rationale") or "").strip()
+    title = str_field(body, "title")
+    proposed_change = str_field(body, "proposed_change")
+    rationale = str_field(body, "rationale")
     if not title or not proposed_change or not rationale:
         raise ApiError(400, "title, proposed_change, and rationale are required")
 
@@ -1222,7 +1222,7 @@ async def create_alternative(request: Request, proposal_id: uuid.UUID):
 async def update_alternative_status(request: Request, proposal_id: uuid.UUID, alt_id: uuid.UUID):
     """PATCH/PUT /api/v1/proposals/:id/alternatives/:alt_id -- Mark an alternative integrated, selected, or declined."""
     body = parse_json_object(request)
-    new_status = (body.get("status") or "").strip().lower()
+    new_status = str_field(body, "status").lower()
     if new_status not in ALTERNATIVE_STATUSES:
         raise ApiError(400, f"status must be one of: {', '.join(ALTERNATIVE_STATUSES)}", {"allowed": list(ALTERNATIVE_STATUSES)})
 
@@ -1288,14 +1288,14 @@ async def get_temperature_poll(request: Request, proposal_id: uuid.UUID):
 async def submit_temperature_poll(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/temperature -- Record or update a non-binding temperature signal ('humming')."""
     body = parse_json_object(request)
-    signal = (body.get("signal") or "").strip().lower()
+    signal = str_field(body, "signal").lower()
     if signal not in TEMPERATURE_SIGNALS:
         raise ApiError(
             400,
             f"signal must be one of: {', '.join(TEMPERATURE_SIGNALS)}",
             {"allowed": list(TEMPERATURE_SIGNALS)},
         )
-    note = (body.get("note") or "").strip() or None
+    note = str_field(body, "note") or None
 
     async with request.app.ctx.db() as session:
         proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
@@ -1416,7 +1416,7 @@ async def unheard_power_flag_endpoint(request: Request, proposal_id: uuid.UUID):
 async def file_or_cosign_appeal(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/appeal -- Initiate or co-sign a 2-member SafeguardTrigger appeal hold."""
     body = parse_json_object(request)
-    reason = (body.get("reason") or "").strip()
+    reason = str_field(body, "reason")
     if len(reason) < 10:
         raise ApiError(400, "Appeal reason must be at least 10 characters")
 
@@ -1495,8 +1495,8 @@ async def file_or_cosign_appeal(request: Request, proposal_id: uuid.UUID):
 async def resolve_appeal(request: Request, proposal_id: uuid.UUID, appeal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/appeal/:appeal_id/resolve -- Independent steward resolves a SafeguardTrigger appeal."""
     body = parse_json_object(request)
-    resolution = (body.get("resolution") or "").strip()
-    outcome = (body.get("outcome") or "dismissed").strip().lower()
+    resolution = str_field(body, "resolution")
+    outcome = (str_field(body, "outcome", "dismissed") or "dismissed").lower()
     if len(resolution) < 10:
         raise ApiError(400, "Resolution explanation must be at least 10 characters")
     if outcome not in ("upheld", "dismissed"):
