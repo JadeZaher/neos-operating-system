@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_pagination, str_field
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_json_object, parse_pagination, str_field
 from neos_agent.api.policy import (
     can_complete_recovery,
     can_cosign_emergency,
@@ -461,10 +461,12 @@ async def _load_for_update(session, request: Request, emergency_id: uuid.UUID) -
 
 
 def _json_body(request: Request) -> dict:
-    body = request.json if request.body else {}
-    if not isinstance(body, dict):
-        raise ApiError(400, "Send a JSON object.")
-    return body
+    if not request.body:
+        return {}
+    try:
+        return parse_json_object(request)
+    except ApiError:
+        raise ApiError(400, "Send a JSON object.") from None
 
 
 @emergency_api_bp.get("/")
@@ -546,12 +548,15 @@ async def declare_emergency(request: Request):
         raise ApiError(400, "Choose the ecosystem the emergency is in.")
     days = body.get("auto_revert_days", DEFAULT_AUTHORITY_DAYS)
     reason = str_field(body, "reason")
+    criteria_met = body.get("criteria_met")
+    if criteria_met is not None and not isinstance(criteria_met, dict):
+        raise ApiError(400, "'criteria_met' must be an object")
     now = _now_naive_utc()
     async with request.app.ctx.db() as session:
         declarer = await caller_in(session, request, ecosystem_id)
         emergency = await declare(
             session, declarer, ecosystem_id, reason=reason, days=days,
-            criteria_met=body.get("criteria_met"), now=now,
+            criteria_met=criteria_met, now=now,
         )
         await session.commit()
         await session.refresh(emergency)  # created_at/updated_at are server-generated

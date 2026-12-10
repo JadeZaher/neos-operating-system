@@ -35,7 +35,7 @@ def _refusal_response(err: BridgeRefused):
 @rooms_api_bp.post("/proposals")
 async def post_room_proposal(request: Request):
     """POST /api/v1/rooms/proposals -- Receive a quarantined room draft proposal."""
-    body = request.json
+    body = parse_json_object(request)
     async with request.app.ctx.db() as session:
         try:
             link = await authenticate_bridge_link(session, request.headers.get("authorization"))
@@ -88,7 +88,7 @@ async def get_room_agreements(request: Request):
 @rooms_api_bp.post("/onboarding-handoffs")
 async def create_onboarding_handoff(request: Request):
     """POST /api/v1/rooms/onboarding-handoffs -- Mint a single-use, human-only, key/PIN-bound onboarding handoff."""
-    body = request.json
+    body = parse_json_object(request)
     async with request.app.ctx.db() as session:
         try:
             link = await authenticate_bridge_link(session, request.headers.get("authorization"))

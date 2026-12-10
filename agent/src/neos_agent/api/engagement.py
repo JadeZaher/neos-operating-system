@@ -8,7 +8,7 @@ from sanic import Blueprint, json
 from sqlalchemy import delete, select
 
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user
 from neos_agent.db.models.engagement import EngagementSubscription
 from neos_agent.db.models import User
 from neos_agent.services import engagement as service
@@ -38,8 +38,11 @@ def require_engagement_write(request):
 
 
 def object_body(request):
-    body = request.json
-    if not isinstance(body, dict):
+    try:
+        body = parse_json_object(request)
+    except ApiError:
+        raise ApiError(400, "Expected a JSON object") from None
+    if not request.body:
         raise ApiError(400, "Expected a JSON object")
     return body
 

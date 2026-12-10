@@ -12,6 +12,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.domains import domain_display_name
+from neos_agent.api.errors import ApiError
+from neos_agent.api.helpers import parse_json_object
 from neos_agent.api.schemas.profiles import ProfileProject, ProfileUpdateRequest
 from neos_agent.db.course_models import Course, Quiz, QuizResult
 from neos_agent.db.models import (
@@ -391,11 +393,15 @@ async def update_own_profile(request: Request):
     user_id = _authenticated_user_id(request)
     if not user_id:
         return json({"error": "Authentication required"}, status=401)
-    if not isinstance(request.json, dict):
+    try:
+        raw = parse_json_object(request)
+    except ApiError as exc:
+        return json({"error": exc.message}, status=400)
+    if not request.body:
         return json({"error": "JSON object required"}, status=400)
 
     try:
-        payload = ProfileUpdateRequest.model_validate(request.json)
+        payload = ProfileUpdateRequest.model_validate(raw)
     except ValidationError as exc:
         return json(
             {"error": "Invalid profile data", "details": exc.errors(include_context=False)},

@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, str_field
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_json_object, str_field
 from neos_agent.api.policy import is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.db.models import (
@@ -58,8 +58,7 @@ def _parse_uuid(value: Any, field_name: str) -> uuid.UUID:
 
 
 def _body(request: Request) -> dict[str, Any]:
-    raw = request.json
-    return raw if isinstance(raw, dict) else {}
+    return parse_json_object(request)
 
 
 async def _load_charter_extras(session, charter: CircleCharter) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

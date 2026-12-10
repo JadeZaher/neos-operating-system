@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user
 from neos_agent.api.policy import can_administer_ecosystem
 from neos_agent.db.models import Agreement, Ecosystem, EcosystemMatchingProfile, EthosUserAccess, MatchingAnswers, MatchingAssessment, MatchingConsent, Member, User
 from neos_agent.services.matching import ALGORITHM_VERSION, CHOICES, fit_result, latest_profile, lock_matching_owner, profile_current, source_versions, utc_stamp, validate_configuration, visible_ecosystem
@@ -19,8 +19,11 @@ matching_api_bp = Blueprint("matching_api", url_prefix="/api/v1/matching")
 
 
 def _body(request, allowed):
-    body = request.json
-    if not isinstance(body, dict) or set(body) - set(allowed):
+    try:
+        body = parse_json_object(request)
+    except ApiError:
+        raise ApiError(400, "Only the documented matching fields may be supplied") from None
+    if not request.body or set(body) - set(allowed):
         raise ApiError(400, "Only the documented matching fields may be supplied")
     return body
 
@@ -51,7 +54,10 @@ def _audited_publication(handler):
             return await handler(request, *args, **kwargs)
         except (ApiError, IntegrityError) as error:
             owner = getattr(request.ctx, "user", None)
-            body = request.json if isinstance(request.json, dict) else {}
+            try:
+                body = parse_json_object(request)
+            except ApiError:
+                body = {}
             if owner is not None and "support_reason" in body:
                 from neos_agent.services.node_admin import log_failure
                 try:

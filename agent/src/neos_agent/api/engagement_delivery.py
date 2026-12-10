@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.engagement import require_engagement_write
+from neos_agent.api.helpers import parse_json_object
 from neos_agent.auth.middleware import verify_session_cookie
 from neos_agent.db.models.engagement import EngagementPushDevice
 from neos_agent.services import engagement_delivery as delivery
@@ -27,8 +28,11 @@ def _uuid(value):
 
 
 def _body(request, allowed):
-    body = request.json
-    if not isinstance(body, dict) or set(body) - set(allowed):
+    try:
+        body = parse_json_object(request)
+    except ApiError:
+        raise ApiError(400, "Invalid notification request") from None
+    if not request.body or set(body) - set(allowed):
         raise ApiError(400, "Invalid notification request")
     return body
 

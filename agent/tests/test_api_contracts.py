@@ -883,6 +883,7 @@ def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
     (f"/api/v1/orientation/ethos/{OASIS}/progress", {"orientation_path": None}),
     (f"/api/v1/orientation/ethos/{OASIS}/progress", {"orientation_path": 123}),
     (f"/api/v1/agreements/{uuid.uuid4()}/status", {"status": "advice", "evidence": ["bad"]}),
+    ("/api/v1/emergency/declare", {"ecosystem_id": str(OASIS), "reason": "urgent", "criteria_met": ["not-a-dict"]}),
 ])
 async def test_api_handlers_reject_non_string_and_invalid_typed_fields_with_400(probe, path, payload):
     _, response = await probe.app.asgi_client.post(
@@ -1002,6 +1003,24 @@ async def test_put_and_patch_handlers_reject_invalid_typed_fields_with_400(probe
         assert updated.json == {"error": expected}
 
 
+@pytest.mark.parametrize("path", [
+    "/api/v1/rooms/proposals",
+    "/api/v1/rooms/onboarding-handoffs",
+    "/api/v1/charters",
+    "/api/v1/emergency/declare",
+    f"/api/v1/discover/shares-needs/{uuid.uuid4()}/hide",
+])
+@pytest.mark.parametrize("bad_payload", ["{bad", "[]"])
+async def test_migrated_endpoints_return_400_on_malformed_and_non_object_json(probe, path, bad_payload):
+    _, response = await probe.app.asgi_client.post(
+        path,
+        content=bad_payload,
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert isinstance(response.json, dict) and "error" in response.json
+
+
 def test_api_handlers_never_strip_unchecked_body_fields():
     api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
     offenders: list[str] = []
@@ -1098,5 +1117,41 @@ def test_api_handlers_never_coerce_body_fields_with_raw_str():
                 and _contains_body_lookup(node.args[0])
             ):
                 offenders.append(f"{py_file.name}:L{node.lineno} raw str(body...) coercion")
+
+    assert offenders == []
+
+
+def test_api_handlers_never_access_raw_request_json():
+    api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
+    offenders: list[str] = []
+    allowed_files = {"helpers.py", "oauth.py"}
+
+    def _is_try_except_exception(node: ast.AST) -> bool:
+        if not isinstance(node, ast.Try):
+            return False
+        return any(
+            handler.type is None
+            or (isinstance(handler.type, ast.Name) and handler.type.id == "Exception")
+            for handler in node.handlers
+        )
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        if py_file.name in allowed_files:
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+        guarded_ids: set[int] = set()
+        for node in ast.walk(tree):
+            if _is_try_except_exception(node):
+                for sub in ast.walk(node):
+                    guarded_ids.add(id(sub))
+        for node in ast.walk(tree):
+            if (
+                id(node) not in guarded_ids
+                and isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "request"
+                and node.attr == "json"
+            ):
+                offenders.append(f"{py_file.name}:L{node.lineno} raw request.json access")
 
     assert offenders == []

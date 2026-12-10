@@ -14,7 +14,7 @@ import uuid
 import datetime as _dt
 from typing import Optional
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from sanic import Blueprint, json
 from sanic.request import Request
 from sqlalchemy import func, select
@@ -24,7 +24,7 @@ from neos_agent.db.course_models import Course, Quiz
 from neos_agent.db.models import Domain, Member
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import caller_in, caller_user_id, quiz_steward_or_error
-from neos_agent.api.helpers import get_ecosystem_ids, parse_pagination, require_auth
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination, require_auth
 from neos_agent.api.policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -258,13 +258,7 @@ async def create_course(request: Request):
     if err:
         return err
 
-    raw_body = request.json if request.json is not None else {}
-    if not isinstance(raw_body, dict):
-        return json({"error": "Invalid course request"}, status=400)
-    try:
-        body = CourseCreateRequest.model_validate(raw_body)
-    except ValidationError:
-        return json({"error": "Invalid course request"}, status=400)
+    body = parse_body(request, CourseCreateRequest, error_message="Invalid course request")
 
     async with request.app.ctx.db() as session:
         author = await quiz_steward_or_error(session, request, body.ecosystem_id, creating=True)
@@ -302,13 +296,7 @@ async def update_course(request: Request, course_id: str):
     except ValueError:
         return json({"error": "Invalid course ID"}, status=400)
 
-    raw_body = request.json if request.json is not None else {}
-    if not isinstance(raw_body, dict):
-        return json({"error": "Invalid course request"}, status=400)
-    try:
-        body = CourseUpdateRequest.model_validate(raw_body)
-    except ValidationError:
-        return json({"error": "Invalid course request"}, status=400)
+    body = parse_body(request, CourseUpdateRequest, error_message="Invalid course request")
 
     async with request.app.ctx.db() as session:
         result = await session.execute(select(Course).where(Course.id == cid).with_for_update())

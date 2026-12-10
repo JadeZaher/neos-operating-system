@@ -27,7 +27,7 @@ from neos_agent.db.models import (
 )
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_user_id
-from neos_agent.api.helpers import parse_pagination, str_field
+from neos_agent.api.helpers import parse_json_object, parse_pagination, str_field
 from neos_agent.services import exchange
 from neos_agent.services.member_lifecycle import counts_as_member
 
@@ -247,10 +247,7 @@ def _post_id(raw: str) -> uuid.UUID:
 
 
 def _body(request: Request) -> dict:
-    body = request.json if request.body else {}
-    if not isinstance(body, dict):
-        raise ApiError(400, "JSON object required")
-    return body
+    return parse_json_object(request)
 
 
 def _publication_filters(request: Request, *, default_status: str | None) -> list:
