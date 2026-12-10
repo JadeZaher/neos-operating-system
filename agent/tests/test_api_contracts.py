@@ -28,9 +28,11 @@ from sqlalchemy.orm import Session
 
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
 from neos_agent.api.agent_tokens import agent_tokens_api_bp
+from neos_agent.api.agreements import agreements_api_bp
 from neos_agent.api.auth import auth_api_bp
 from neos_agent.api.bridge import bridge_api_bp
 from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
+from neos_agent.api.charter_pool import charter_pool_api_bp
 from neos_agent.api.device_journey import device_journey_api_bp
 from neos_agent.api.discover import discover_api_bp
 from neos_agent.api.domains import domains_api_bp
@@ -41,6 +43,7 @@ from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_paginati
 from neos_agent.api.my_decisions import my_decisions_api_bp
 from neos_agent.api.node_admin import node_admin_api_bp
 from neos_agent.api.notifications import notifications_api_bp
+from neos_agent.api.orientation import orientation_api_bp
 from neos_agent.api.rooms import rooms_api_bp
 from neos_agent.api.teams import teams_api_bp
 from neos_agent.api.policy import (
@@ -230,6 +233,9 @@ def _probe_app(session_factory) -> Sanic:
     app.blueprint(device_journey_api_bp)
     app.blueprint(discover_api_bp)
     app.blueprint(emergency_api_bp)
+    app.blueprint(agreements_api_bp)
+    app.blueprint(charter_pool_api_bp)
+    app.blueprint(orientation_api_bp)
     return app
 
 
@@ -865,6 +871,18 @@ def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
     (f"/api/v1/emergency/{uuid.uuid4()}/review", {"outcome": "complete", "summary": 12345}),
     (f"/api/v1/discover/shares-needs/{uuid.uuid4()}/status", {"status": ["closed"]}),
     (f"/api/v1/discover/shares-needs/{uuid.uuid4()}/hide", {"reason": 12345}),
+    ("/api/v1/charters", {"title": "Circle", "ecosystem_id": str(OASIS), "sections": "bad"}),
+    ("/api/v1/charters", {"title": "Circle", "ecosystem_id": str(OASIS), "required_badges": [123]}),
+    ("/api/v1/charters", {"title": "Circle", "ecosystem_id": str(OASIS), "joining_note": {"bad": 1}}),
+    (f"/api/v1/charters/{uuid.uuid4()}/petitions", {"message": ["bad"]}),
+    (f"/api/v1/orientation/ethos/{OASIS}/journey-maps", {"title": "Map", "description": 123}),
+    (f"/api/v1/orientation/ethos/{OASIS}/journey-maps", {"title": "Map", "exit_package": []}),
+    (f"/api/v1/orientation/ethos/{OASIS}/journey-maps", {"title": "Map", "is_default": "yes"}),
+    (f"/api/v1/orientation/ethos/{OASIS}/progress", {"status": ["in_progress"]}),
+    (f"/api/v1/orientation/ethos/{OASIS}/progress", {"was_recommended": "yes"}),
+    (f"/api/v1/orientation/ethos/{OASIS}/progress", {"orientation_path": None}),
+    (f"/api/v1/orientation/ethos/{OASIS}/progress", {"orientation_path": 123}),
+    (f"/api/v1/agreements/{uuid.uuid4()}/status", {"status": "advice", "evidence": ["bad"]}),
 ])
 async def test_api_handlers_reject_non_string_and_invalid_typed_fields_with_400(probe, path, payload):
     _, response = await probe.app.asgi_client.post(
@@ -946,6 +964,37 @@ async def test_update_my_decision_rejects_non_string_fields_with_400(probe):
     ):
         _, updated = await probe.app.asgi_client.put(
             f"/api/v1/my-decisions/{decision_id}",
+            json=payload,
+            headers={"x-test-as": "ada"},
+        )
+        assert updated.status == 400
+        assert updated.json == {"error": expected}
+
+
+async def test_put_and_patch_handlers_reject_invalid_typed_fields_with_400(probe):
+    for payload, expected in (
+        ({"title": 123}, "'title' must be a string"),
+        ({"sections": "bad"}, "'sections' must be an object"),
+        ({"required_badges": [123]}, "'required_badges' must be a list of strings"),
+        ({"joining_note": {}}, "'joining_note' must be a string"),
+        ({"next_steps_summary": 456}, "'next_steps_summary' must be a string"),
+    ):
+        _, patched = await probe.app.asgi_client.patch(
+            f"/api/v1/charters/{uuid.uuid4()}",
+            json=payload,
+            headers={"x-test-as": "ada"},
+        )
+        assert patched.status == 400
+        assert patched.json == {"error": expected}
+
+    for payload, expected in (
+        ({"title": 123}, "'title' must be a string"),
+        ({"description": []}, "'description' must be a string"),
+        ({"exit_package": "bad"}, "'exit_package' must be an object"),
+        ({"is_active": "yes"}, "'is_active' must be a boolean"),
+    ):
+        _, updated = await probe.app.asgi_client.put(
+            f"/api/v1/orientation/journey-maps/{uuid.uuid4()}",
             json=payload,
             headers={"x-test-as": "ada"},
         )

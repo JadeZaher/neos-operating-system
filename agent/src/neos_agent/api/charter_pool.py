@@ -313,6 +313,24 @@ async def api_list_charters(request: Request):
     return json({"charters": items, "count": len(items)})
 
 
+def _sections_field(body: dict, *, default: dict | None = None) -> dict | None:
+    raw = body.get("sections")
+    if raw is None:
+        return default
+    if not isinstance(raw, dict):
+        raise ApiError(400, "'sections' must be an object")
+    return raw
+
+
+def _badges_field(body: dict, error_message: str) -> list[str] | None:
+    raw = body.get("required_badges")
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(b, str) for b in raw):
+        raise ApiError(400, error_message)
+    return raw
+
+
 @charter_pool_api_bp.post("/")
 @authenticated
 async def api_create_charter(request: Request):
@@ -332,11 +350,9 @@ async def api_create_charter(request: Request):
         eco_id = eco_ids[0]
 
     domain_id = _parse_uuid(body["domain_id"], "domain_id") if body.get("domain_id") else None
-    sections = body.get("sections") if isinstance(body.get("sections"), dict) else {}
-    required_badges = body.get("required_badges")
-    if required_badges is not None and not isinstance(required_badges, list):
-        raise ApiError(400, "required_badges must be a list")
-    joining_note = body.get("joining_note")
+    sections = _sections_field(body, default={})
+    required_badges = _badges_field(body, "required_badges must be a list of strings")
+    joining_note = str_field(body, "joining_note") if body.get("joining_note") is not None else None
 
     async with request.app.ctx.db() as session:
         caller = await caller_in(session, request, eco_id)
@@ -417,6 +433,12 @@ async def api_get_charter(request: Request, charter_id: uuid.UUID):
 async def api_update_charter(request: Request, charter_id: uuid.UUID):
     """Edit a Pool draft charter, or update `next_steps` on a locked official charter as a charter member."""
     body = _body(request)
+    title = str_field(body, "title") if body.get("title") is not None else None
+    sections = _sections_field(body)
+    required_badges = _badges_field(body, "'required_badges' must be a list of strings")
+    joining_note = str_field(body, "joining_note") if body.get("joining_note") is not None else None
+    next_steps_summary = str_field(body, "next_steps_summary") or None
+
     async with request.app.ctx.db() as session:
         charter = await get_scoped_or_404(
             session,
@@ -436,11 +458,11 @@ async def api_update_charter(request: Request, charter_id: uuid.UUID):
                 charter=charter,
                 actor_member=caller,
                 is_steward=is_steward_in(caller, charter.ecosystem_id),
-                title=body.get("title"),
-                sections=body.get("sections"),
-                required_badges=body.get("required_badges"),
-                joining_note=body.get("joining_note"),
-                next_steps_summary=body.get("next_steps_summary"),
+                title=title,
+                sections=sections,
+                required_badges=required_badges,
+                joining_note=joining_note,
+                next_steps_summary=next_steps_summary,
                 _badges_provided="required_badges" in body,
                 _joining_note_provided="joining_note" in body,
             )
@@ -603,7 +625,7 @@ async def api_submit_petition(request: Request, charter_id: uuid.UUID):
         if body.get("source_charter_id")
         else None
     )
-    message = body.get("message")
+    message = str_field(body, "message") or None
 
     async with request.app.ctx.db() as session:
         scope = await reachable_ecosystem_ids(session, request, include_pending=True)

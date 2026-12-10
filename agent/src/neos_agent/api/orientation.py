@@ -99,10 +99,33 @@ def _require_orienting_member(member: Member) -> None:
         raise ApiError(403, "Your membership here is paused, so your orientation cannot be saved right now")
 
 
+def _bool_field(body: dict, key: str, default: bool = False) -> bool:
+    """Return bool `body[key]` (or `default` when absent); raise ApiError(400) otherwise."""
+    val = body.get(key, default)
+    if not isinstance(val, bool):
+        raise ApiError(400, f"'{key}' must be a boolean")
+    return val
+
+
+def _dict_field(body: dict, key: str) -> dict:
+    """Return dict `body[key]` (or `{}` when absent); raise ApiError(400) otherwise."""
+    val = body.get(key, {})
+    if not isinstance(val, dict):
+        raise ApiError(400, f"'{key}' must be an object")
+    return val
+
+
 async def _validate_progress_body(db, ecosystem_id: uuid.UUID, body: dict) -> None:
     """The journey is this ecosystem's and active; status and step are from the known vocabulary (review L3)."""
-    if "status" in body and body["status"] not in PROGRESS_STATUSES:
+    if "status" in body and (not isinstance(body["status"], str) or body["status"] not in PROGRESS_STATUSES):
         raise ApiError(400, "Unknown orientation status", {"allowed": list(PROGRESS_STATUSES)})
+    if "orientation_path" in body:
+        raw_path = body["orientation_path"]
+        if not isinstance(raw_path, str):
+            raise ApiError(400, "'orientation_path' must be a string")
+        body["orientation_path"] = raw_path.strip() or "explorer"
+    if "was_recommended" in body:
+        _bool_field(body, "was_recommended")
     if "current_step" in body and (isinstance(body["current_step"], bool) or not isinstance(body["current_step"], int)
                                    or body["current_step"] < 0):
         raise ApiError(400, "current_step must be a whole number from 0")
@@ -237,6 +260,10 @@ async def create_journey_map(request: Request, ecosystem_id: uuid.UUID):
     content_sequence = body.get("content_sequence", [])
     if not isinstance(content_sequence, list):
         return json({"error": "content_sequence must be a list"}, status=400)
+    description = str_field(body, "description") or None
+    exit_package = _dict_field(body, "exit_package")
+    is_default = _bool_field(body, "is_default", False)
+    is_active = _bool_field(body, "is_active", True)
 
     async with request.app.ctx.db() as db:
         eco = await db.get(Ecosystem, ecosystem_id)
@@ -250,13 +277,13 @@ async def create_journey_map(request: Request, ecosystem_id: uuid.UUID):
             id=uuid.uuid4(),
             slug=slug,
             title=title,
-            description=body.get("description"),
+            description=description,
             ecosystem_id=ecosystem_id,
             content_sequence=content_sequence,
-            exit_package=body.get("exit_package", {}),
+            exit_package=exit_package,
             step_count=len(content_sequence),
-            is_default=body.get("is_default", False),
-            is_active=body.get("is_active", True),
+            is_default=is_default,
+            is_active=is_active,
         )
         db.add(jm)
         await db.commit()
@@ -283,27 +310,43 @@ async def update_journey_map(request: Request, journey_map_id: uuid.UUID):
     body = parse_json_object(request)
     if "content_sequence" in body and not isinstance(body["content_sequence"], list):
         return json({"error": "content_sequence must be a list"}, status=400)
+    if "title" in body:
+        new_title = str_field(body, "title")
+        if not new_title:
+            raise ApiError(400, "'title' cannot be empty")
+    if "description" in body:
+        new_description = str_field(body, "description") or None
+    if "slug" in body:
+        new_slug = str_field(body, "slug")
+        if not new_slug:
+            raise ApiError(400, "'slug' cannot be empty")
+    if "exit_package" in body:
+        new_exit_package = _dict_field(body, "exit_package")
+    if "is_default" in body:
+        new_is_default = _bool_field(body, "is_default")
+    if "is_active" in body:
+        new_is_active = _bool_field(body, "is_active")
 
     async with request.app.ctx.db() as db:
         jm = await _steward_map_or_error(db, request, journey_map_id)
 
         if "title" in body:
-            jm.title = body["title"]
+            jm.title = new_title
         if "description" in body:
-            jm.description = body["description"]
+            jm.description = new_description
         if "slug" in body:
-            jm.slug = body["slug"]
+            jm.slug = new_slug
         if "content_sequence" in body:
             from neos_agent.services.orientation_content import validate_journey_routes
             validate_journey_routes(body["content_sequence"])
             jm.content_sequence = body["content_sequence"]
             jm.step_count = len(body["content_sequence"])
         if "exit_package" in body:
-            jm.exit_package = body["exit_package"]
+            jm.exit_package = new_exit_package
         if "is_default" in body:
-            jm.is_default = body["is_default"]
+            jm.is_default = new_is_default
         if "is_active" in body:
-            jm.is_active = body["is_active"]
+            jm.is_active = new_is_active
 
         await db.commit()
 

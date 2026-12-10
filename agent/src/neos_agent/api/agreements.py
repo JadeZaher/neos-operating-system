@@ -783,6 +783,7 @@ async def status_transition(request: Request, agreement_id: uuid.UUID):
         new_status = canonical_agreement_status(new_status)
     except ValueError as exc:
         raise ApiError(400, str(exc)) from None
+    evidence = str_field(body, "evidence") or None
     next_review_date = parse_review_date(body.get("next_review_date"))
 
     async with request.app.ctx.db() as db:
@@ -792,7 +793,7 @@ async def status_transition(request: Request, agreement_id: uuid.UUID):
         actor = await caller_in(db, request, agreement.ecosystem_id)
         old_status = agreement.status
         outcome = await transition_agreement(
-            db, agreement, to=new_status, caller=actor, evidence=body.get("evidence"),
+            db, agreement, to=new_status, caller=actor, evidence=evidence,
             next_review_date=next_review_date,
         )
         await db.commit()
