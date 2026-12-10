@@ -163,3 +163,87 @@ def test_base_template_includes_manifest_and_theme_meta():
     assert '<link rel="manifest" href="/manifest.webmanifest">' in html
     assert '<meta name="theme-color" content="#0A8F6C">' in html
     assert '<meta name="apple-mobile-web-app-capable" content="yes">' in html
+
+
+def test_service_worker_notificationclick_focus_and_fallback():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js not installed in environment")
+
+    from neos_agent.views.pwa import _SERVICE_WORKER_JS
+
+    script = """
+const vm = require('node:vm');
+const workerSource = process.argv[1];
+
+function runScenario(clients) {
+  const handlers = {};
+  const opened = [];
+  const selfMock = {
+    location: { origin: 'https://neos.example' },
+    addEventListener(name, handler) { handlers[name] = handler; },
+    skipWaiting: async () => undefined,
+    registration: { showNotification: async () => undefined },
+    clients: {
+      claim: async () => undefined,
+      matchAll: async () => clients,
+      openWindow: async (url) => { opened.push(url); },
+    },
+  };
+  vm.runInNewContext(workerSource, { self: selfMock, URL });
+  let done = Promise.resolve();
+  handlers.notificationclick({
+    notification: { data: { url: '/proposals/abc' }, close() {} },
+    waitUntil(p) { done = p; },
+  });
+  return done.then(() => opened);
+}
+
+(async () => {
+  let happyFocus = 0;
+  const happyOpened = await runScenario([{
+    url: 'https://neos.example/dashboard',
+    navigate: async () => ({ focus: async () => { happyFocus += 1; } }),
+  }]);
+
+  const navFailOpened = await runScenario([{
+    url: 'https://neos.example/dashboard',
+    navigate: async () => { throw new Error('unloading'); },
+  }]);
+
+  const focusFailOpened = await runScenario([{
+    url: 'https://neos.example/dashboard',
+    navigate: async () => ({ focus: async () => { throw new Error('focus rejected'); } }),
+  }]);
+
+  let secondFocus = 0;
+  const twoClientOpened = await runScenario([
+    {
+      url: 'https://neos.example/dashboard',
+      navigate: async () => ({ focus: async () => { throw new Error('first focus failed'); } }),
+    },
+    {
+      url: 'https://neos.example/agreements',
+      navigate: async () => ({ focus: async () => { secondFocus += 1; } }),
+    },
+  ]);
+
+  console.log(JSON.stringify({ happyFocus, happyOpened, navFailOpened, focusFailOpened, secondFocus, twoClientOpened }));
+})();
+"""
+    proc = subprocess.run(
+        [node, "-e", script, _SERVICE_WORKER_JS],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    out = json.loads(proc.stdout)
+    assert out == {
+        "happyFocus": 1,
+        "happyOpened": [],
+        "navFailOpened": ["/proposals/abc"],
+        "focusFailOpened": ["/proposals/abc"],
+        "secondFocus": 1,
+        "twoClientOpened": [],
+    }

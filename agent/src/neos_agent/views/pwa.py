@@ -109,17 +109,20 @@ self.addEventListener("notificationclick", function (event) {
   );
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clientList) {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async function (clientList) {
       var targetFull = new URL(targetUrl, self.location.origin).href;
       for (var i = 0; i < clientList.length; i += 1) {
         var client = clientList[i];
-        if (client.url && new URL(client.url).origin === self.location.origin) {
-          if (client.url !== targetFull && typeof client.navigate === "function") {
-            return client.navigate(targetUrl).then(function (navigated) {
-              return (navigated || client).focus();
-            });
+        try {
+          if (client.url && new URL(client.url).origin === self.location.origin) {
+            if (client.url !== targetFull && typeof client.navigate === "function") {
+              var navigated = await client.navigate(targetUrl);
+              return await (navigated || client).focus();
+            }
+            return await client.focus();
           }
-          return client.focus();
+        } catch (_err) {
+          // Try the next open window or fall back to opening a new window below.
         }
       }
       return self.clients.openWindow(targetUrl);
