@@ -164,8 +164,8 @@ async def dashboard_summary(request: Request) -> JSONResponse:
         async with request.app.ctx.db() as session:
             counts = await _summary_counts(session, ecosystem_ids=ecosystem_ids)
             raw_activity = await _recent_activity(session, ecosystem_ids=ecosystem_ids, limit=10)
-    except Exception:
-        logger.exception("Failed to load dashboard summary data")
+    except Exception as exc:
+        logger.warning("Failed to load dashboard summary data (%s)", type(exc).__name__)
         return json_response(
             {"error": "Dashboard summary is temporarily unavailable"},
             status=500,

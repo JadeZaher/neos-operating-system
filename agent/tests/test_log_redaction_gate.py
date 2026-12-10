@@ -619,8 +619,8 @@ async def test_cron_tasks_redact_db_exceptions(caplog):
 
 def test_hardened_modules_have_no_logger_exception_calls():
     hardened_paths = [
-        SRC_ROOT / "api" / "auth.py",
-        SRC_ROOT / "api" / "ai_assist.py",
+        *sorted((SRC_ROOT / "api").rglob("*.py")),
+        *sorted((SRC_ROOT / "agent").rglob("*.py")),
         SRC_ROOT / "auth" / "routes.py",
         SRC_ROOT / "messaging" / "routes.py",
         SRC_ROOT / "services" / "cron.py",
@@ -633,12 +633,86 @@ def test_hardened_modules_have_no_logger_exception_calls():
     for path in hardened_paths:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and _is_log_or_print_call(node)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "exception"
-            ):
-                violations.append(f"{path.relative_to(SRC_ROOT)}:{node.lineno}")
+            if isinstance(node, ast.Call) and _is_log_or_print_call(node):
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "exception":
+                    violations.append(f"{path.relative_to(SRC_ROOT)}:{node.lineno}")
+                for kw in node.keywords:
+                    if kw.arg in {"exc_info", "stack_info"} and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value in (False, None)
+                    ):
+                        violations.append(f"{path.relative_to(SRC_ROOT)}:{node.lineno} ({kw.arg}=...)")
 
-    assert not violations, f"Found unredacted logger.exception calls: {violations}"
+    assert not violations, f"Found unredacted logger.exception or exc_info/stack_info calls: {violations}"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_summary_redacts_db_exception(caplog):
+    import uuid
+    from neos_agent.api.dashboard import dashboard_summary
+
+    eco_id = uuid.uuid4()
+
+    class _FailingDbCtx:
+        async def __aenter__(self):
+            raise RuntimeError("DASHBOARD_DB_SECRET_999")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    request = SimpleNamespace(
+        args={},
+        ctx=SimpleNamespace(
+            member=SimpleNamespace(id=uuid.uuid4()),
+            selected_ecosystem_ids=[eco_id],
+            authorized_ecosystem_ids=[eco_id],
+        ),
+        app=SimpleNamespace(ctx=SimpleNamespace(db=lambda: _FailingDbCtx())),
+    )
+    with caplog.at_level(logging.WARNING, logger="neos_agent.api.dashboard"):
+        resp = await dashboard_summary(request)
+
+    assert resp.status == 500
+    assert b"DASHBOARD_DB_SECRET_999" not in resp.body
+    assert "RuntimeError" in caplog.text
+    assert "DASHBOARD_DB_SECRET_999" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_chat_shared_session_redacts_db_exception(caplog):
+    from neos_agent.api.chat import get_shared_session
+
+    class _FailingDbCtx:
+        async def __aenter__(self):
+            raise RuntimeError("CHAT_DB_SECRET_999")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    request = SimpleNamespace(
+        args={},
+        ctx=SimpleNamespace(member=None),
+        app=SimpleNamespace(ctx=SimpleNamespace(db=lambda: _FailingDbCtx())),
+    )
+    with caplog.at_level(logging.WARNING, logger="neos_agent.api.chat"):
+        resp = await get_shared_session(request, "tok-1")
+
+    assert resp.status == 500
+    assert b"CHAT_DB_SECRET_999" not in resp.body
+    assert "RuntimeError" in caplog.text
+    assert "CHAT_DB_SECRET_999" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_governance_tool_crash_redacts_exception_details(caplog):
+    from neos_agent.agent import governance_tools
+
+    async def _crashing_tool(_args, _db_session, **_kwargs):
+        raise RuntimeError("TOOL_SECRET_DSN_999")
+
+    with patch.dict(governance_tools._TOOL_HANDLERS, {"crashing_wave43_tool": _crashing_tool}):
+        with caplog.at_level(logging.WARNING, logger="neos_agent.agent.governance_tools"):
+            result = await governance_tools.execute_tool("crashing_wave43_tool", {}, AsyncMock())
+
+    assert result == {"success": False, "error": "Tool failed: RuntimeError"}
+    assert "RuntimeError" in caplog.text
+    assert "TOOL_SECRET_DSN_999" not in caplog.text

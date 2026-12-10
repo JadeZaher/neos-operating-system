@@ -4054,7 +4054,7 @@ async def execute_tool(
         await db_session.rollback()
         return {"success": False, "error": f"Validation failed: {_sanitize_db_error(str(e))}"}
     except Exception as e:
-        logger.exception("Tool handler crashed: %s", name)
+        logger.warning("Tool handler crashed: %s (%s)", name, type(e).__name__)
         return {"success": False, "error": f"Tool failed: {type(e).__name__}"}
 
 

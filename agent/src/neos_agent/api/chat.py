@@ -898,8 +898,8 @@ async def _load_confirmations(request: Request, session_id: str | None, member) 
                 AgentSession.id == uuid.UUID(str(session_id)),
                 await _session_owner_filter(db, request, member, get_authorized_ecosystem_ids(request)),
             ))).scalar_one_or_none()
-    except Exception:
-        logger.exception("Failed to load pending confirmations")
+    except Exception as exc:
+        logger.warning("Failed to load pending confirmations (%s)", type(exc).__name__)
         return []
     if sess is None:
         return []
@@ -1034,8 +1034,8 @@ async def _save_session(
 
             await db.commit()
             return str(sess.id)
-    except Exception:
-        logger.exception("Failed to save chat session")
+    except Exception as exc:
+        logger.warning("Failed to save chat session (%s)", type(exc).__name__)
         return session_id or str(uuid.uuid4())
 
 
@@ -1100,8 +1100,8 @@ async def list_sessions(request: Request):
                 })
 
             return json_response({"sessions": items})
-    except Exception:
-        logger.exception("Failed to list chat sessions")
+    except Exception as exc:
+        logger.warning("Failed to list chat sessions (%s)", type(exc).__name__)
         return json_response({"sessions": []})
 
 
@@ -1135,8 +1135,8 @@ async def get_session(request: Request, session_id: str):
                 "created_at": sess.created_at.isoformat() if sess.created_at else None,
                 "updated_at": sess.updated_at.isoformat() if sess.updated_at else None,
             })
-    except Exception:
-        logger.exception("Failed to load chat session")
+    except Exception as exc:
+        logger.warning("Failed to load chat session (%s)", type(exc).__name__)
         return json_response({"error": "Internal error"}, status=500)
 
 
@@ -1161,8 +1161,8 @@ async def delete_session(request: Request, session_id: str):
             await db.delete(sess)
             await db.commit()
             return json_response({"ok": True})
-    except Exception:
-        logger.exception("Failed to delete chat session")
+    except Exception as exc:
+        logger.warning("Failed to delete chat session (%s)", type(exc).__name__)
         return json_response({"error": "Internal error"}, status=500)
 
 
@@ -1296,8 +1296,8 @@ async def send_message(request: Request):
                         )
                     if route_facts:
                         session_ctx = f"{session_ctx}\n{route_facts}" if session_ctx else route_facts
-                except Exception:
-                    logger.debug("Route facts lookup skipped", exc_info=True)
+                except Exception as exc:
+                    logger.debug("Route facts lookup skipped (%s)", type(exc).__name__)
             known_records = await _refresh_references(
                 request, member, saved_state.get("known_records") or [], validated_eco_ids,
             ) if not support_context else []
@@ -1607,8 +1607,8 @@ async def send_message(request: Request):
                                         validated_eco_ids.append(result["data"]["id"])
                         else:
                             result = {"success": False, "error": "Database unavailable"}
-                    except Exception:
-                        logger.exception("Tool execution failed: %s", tool_name)
+                    except Exception as exc:
+                        logger.warning("Tool execution failed: %s (%s)", tool_name, type(exc).__name__)
                         result = {"success": False, "error": "The tool failed unexpectedly. Nothing was changed."}
 
                     if tool_name in _LOOKUP_TOOLS and _lookup_unresolved(result) and not lookup_stopped:
@@ -1777,7 +1777,7 @@ async def send_message(request: Request):
                 await response.write(_sse_event("done", ""))
                 return
             else:
-                logger.exception("Chat streaming failed")
+                logger.warning("Chat streaming failed (%s)", type(error).__name__)
             await response.write(_sse_event("append", _ASSISTANT_UNAVAILABLE))
             await response.write(_sse_event("done", ""))
 
@@ -1825,8 +1825,8 @@ async def update_session_privacy(request: Request, session_id: str):
                 "privacy": sess.privacy,
                 "share_token": sess.share_token,
             })
-    except Exception:
-        logger.exception("Failed to update session privacy")
+    except Exception as exc:
+        logger.warning("Failed to update session privacy (%s)", type(exc).__name__)
         return json_response({"error": "Internal error"}, status=500)
 
 
@@ -1863,6 +1863,6 @@ async def get_shared_session(request: Request, share_token: str):
                 "messages": messages,
                 "created_at": sess.created_at.isoformat() if sess.created_at else None,
             })
-    except Exception:
-        logger.exception("Failed to fetch shared session")
+    except Exception as exc:
+        logger.warning("Failed to fetch shared session (%s)", type(exc).__name__)
         return json_response({"error": "Internal error"}, status=500)

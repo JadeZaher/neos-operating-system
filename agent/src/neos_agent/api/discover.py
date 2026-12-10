@@ -153,8 +153,8 @@ async def discover_feed(request: Request):
                     "page": page,
                     "per_page": per_page,
                 }
-            except Exception:
-                logger.exception("Failed to load quizzes section in discover feed")
+            except Exception as exc:
+                logger.warning("Failed to load quizzes section in discover feed (%s)", type(exc).__name__)
                 result["quizzes"] = {"items": [], "total": 0, "page": page, "per_page": per_page}
 
         # ---- Ecosystems section ----
