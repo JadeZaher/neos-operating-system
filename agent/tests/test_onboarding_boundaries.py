@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 import neos_agent.db.course_models  # noqa: F401 — registers quiz tables the app's blueprints reference
 from neos_agent.api.helpers import PLATFORM_HOME_SETTING_KEY
 from neos_agent.auth.middleware import make_session_cookie
-from neos_agent.db.course_models import Quiz, QuizResult
+from neos_agent.db.course_models import Course, Quiz, QuizResult, UserBadge, UserTag
 from neos_agent.db.models import (
     Agreement, AgreementMemberConsent, AgreementRequirement, AppSetting, AuthSession, Base, Domain, Ecosystem,
     EcosystemAdmin, Member, MemberStatusTransition, NodeAdmin, SharesNeeds, User,
@@ -448,3 +448,255 @@ async def test_domain_quiz_results_show_a_steward_everyones_and_a_member_only_th
     # A caller with no row in Riverbank (sami: OmniOne only) gets 404 here: the domain is not visible to them.
     outsider = await _call(boundaries, "sami", "get", path)
     assert outsider.status == 404, outsider.text
+
+
+# --- Wave 7: Courses & Member Badges/Tags tenant isolation and pagination ----------------------------------------
+
+
+async def _course(db, *, ecosystem_id=RIVERBANK, domain_id=None, title=None) -> uuid.UUID:
+    course_id = uuid.uuid4()
+    async with db() as session:
+        session.add(Course(
+            id=course_id,
+            ecosystem_id=ecosystem_id,
+            domain_id=domain_id,
+            title=title or f"Course {course_id.hex[:6]}",
+            created_by=_row_id("rhea", RIVERBANK),
+        ))
+        await session.commit()
+    return course_id
+
+
+async def _course_snapshot(db, course_id: uuid.UUID) -> tuple | None:
+    async with db() as session:
+        row = await session.get(Course, course_id)
+        return (row.title, row.description, row.ecosystem_id, row.domain_id, row.created_by) if row else None
+
+
+def _create_course(ecosystem_id=RIVERBANK):
+    async def act(db, call):
+        title = f"New course {uuid.uuid4().hex[:6]}"
+        spoofed_creator = uuid.uuid4()
+        response = await call("post", "/api/v1/courses", {
+            "ecosystem_id": str(ecosystem_id),
+            "title": title,
+            "created_by": str(spoofed_creator),
+        })
+        saved = await _read(db, select(Course).where(Course.title == title))
+        if response.status == 201:
+            assert saved is not None and saved.created_by != spoofed_creator
+        return response.status, saved is not None, saved
+    return act
+
+
+def _update_course(ecosystem_id=RIVERBANK):
+    async def act(db, call):
+        course_id = await _course(db, ecosystem_id=ecosystem_id)
+        before = await _course_snapshot(db, course_id)
+        response = await call("put", f"/api/v1/courses/{course_id}", {"title": f"Updated {uuid.uuid4().hex[:6]}"})
+        after = await _course_snapshot(db, course_id)
+        return response.status, after != before, (after, before)
+    return act
+
+
+COURSE_TABLE = [
+    ("POST /courses in Riverbank", _create_course(RIVERBANK), (401, 403, 403, 201, 201, 403)),
+    ("PUT /courses/:riverbank", _update_course(RIVERBANK), (401, 403, 403, 200, 200, 403)),
+]
+
+
+@pytest.mark.parametrize("actor, act, expected", [
+    pytest.param(actor, act, statuses[column], id=f"{route} as {actor}")
+    for route, act, statuses in COURSE_TABLE for column, actor in enumerate(ACTORS)
+])
+async def test_only_the_courses_stewards_can_create_or_update_it(boundaries, db, actor, act, expected):
+    status, took_effect, snapshot = await act(db, functools.partial(_call, boundaries, actor))
+    assert status == expected
+    assert took_effect is (expected in (200, 201)), snapshot
+
+
+async def test_courses_list_detail_and_validation_boundaries(boundaries, db):
+    rb_course = await _course(db, ecosystem_id=RIVERBANK, title="Riverbank Foundations")
+    omni_course = await _course(db, ecosystem_id=OMNIONE, title="OmniOne Foundations")
+    hidden_course = await _course(db, ecosystem_id=HIDDEN, title="Hidden Grove Foundations")
+
+    omni_domain = uuid.uuid4()
+    exited_user_id = uuid.uuid4()
+    exited_session_id = uuid.uuid4()
+    async with db() as session:
+        session.add(Domain(id=omni_domain, ecosystem_id=OMNIONE, domain_id=f"DOM-OMNI-{uuid.uuid4().hex[:4]}", status="active"))
+        session.add(Quiz(id=uuid.uuid4(), course_id=rb_course, ecosystem_id=RIVERBANK, title="Published Quiz", is_published=True))
+        session.add(Quiz(id=uuid.uuid4(), course_id=rb_course, ecosystem_id=RIVERBANK, title="Draft Quiz", is_published=False))
+        session.add(User(id=exited_user_id, display_name="Exited", username=f"exited_{uuid.uuid4().hex[:6]}"))
+        await session.flush()
+        session.add(Member(
+            id=uuid.uuid4(), ecosystem_id=RIVERBANK, user_id=exited_user_id,
+            member_id=f"MEM-EX-{uuid.uuid4().hex[:6]}", display_name="Exited", current_status="exited",
+            role="user", created_at=datetime(2026, 3, 1), updated_at=datetime(2026, 3, 1),
+        ))
+        session.add(AuthSession(
+            id=exited_session_id, user_id=exited_user_id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        ))
+        await session.commit()
+
+    # Cross-ecosystem domain is rejected on create & update.
+    bad_create = await _call(boundaries, "rhea", "post", "/api/v1/courses", {
+        "ecosystem_id": str(RIVERBANK), "domain_id": str(omni_domain), "title": "Cross Ecosystem",
+    })
+    assert bad_create.status == 400, bad_create.text
+    bad_update = await _call(boundaries, "rhea", "put", f"/api/v1/courses/{rb_course}", {
+        "domain_id": str(omni_domain),
+    })
+    assert bad_update.status == 400, bad_update.text
+
+    # Listing scopes strictly to the caller's readable ecosystems and fails closed when none are readable.
+    rudy_list = await _call(boundaries, "rudy", "get", "/api/v1/courses?per_page=100")
+    assert rudy_list.status == 200, rudy_list.text
+    rudy_ids = {item["id"] for item in rudy_list.json["items"]}
+    assert str(rb_course) in rudy_ids
+    assert str(omni_course) not in rudy_ids and str(hidden_course) not in rudy_ids
+
+    sami_list = await _call(boundaries, "sami", "get", "/api/v1/courses?per_page=100")
+    assert sami_list.status == 200, sami_list.text
+    sami_ids = {item["id"] for item in sami_list.json["items"]}
+    assert str(omni_course) in sami_ids and str(rb_course) not in sami_ids
+
+    sami_rb = await _call(boundaries, "sami", "get", f"/api/v1/courses?ecosystem_id={RIVERBANK}")
+    assert sami_rb.status == 200 and sami_rb.json["items"] == [] and sami_rb.json["total"] == 0
+
+    exited_cookie = make_session_cookie(str(exited_session_id), SECRET)
+    _, exited_list = await boundaries.app.asgi_client.get(
+        "/api/v1/courses", headers={"cookie": f"neos_session={exited_cookie}"}
+    )
+    assert exited_list.status == 200 and exited_list.json["items"] == [] and exited_list.json["total"] == 0
+
+    # Detail hides course from outsiders (404), filters unpublished quizzes for members, includes them for stewards.
+    for outsider in ("sami", "lani", "hal"):
+        denied = await _call(boundaries, outsider, "get", f"/api/v1/courses/{rb_course}")
+        assert denied.status == 404, (outsider, denied.text)
+
+    member_detail = await _call(boundaries, "rudy", "get", f"/api/v1/courses/{rb_course}")
+    assert member_detail.status == 200, member_detail.text
+    assert [q["title"] for q in member_detail.json["quizzes"]] == ["Published Quiz"]
+
+    steward_detail = await _call(boundaries, "rhea", "get", f"/api/v1/courses/{rb_course}")
+    assert steward_detail.status == 200, steward_detail.text
+    assert {q["title"] for q in steward_detail.json["quizzes"]} == {"Published Quiz", "Draft Quiz"}
+
+    # Bad pagination, non-dict JSON & invalid payloads return 400 cleanly.
+    assert (await _call(boundaries, "rudy", "get", "/api/v1/courses?page=abc")).status == 400
+    assert (await _call(boundaries, "rudy", "get", "/api/v1/courses?ecosystem_id=not-uuid")).status == 400
+    assert (await _call(boundaries, "rhea", "post", "/api/v1/courses", {})).status == 400
+    _, non_dict_resp = await boundaries.app.asgi_client.post(
+        "/api/v1/courses", headers={"cookie": f"neos_session={boundaries.cookies['rhea']}"}, json=[],
+    )
+    assert non_dict_resp.status == 400
+
+    # Explicit ?ecosystem_ids=<foreign> must fail closed to [] rather than falling back to readable_ids.
+    foreign_filter = await _call(boundaries, "rudy", "get", f"/api/v1/courses?ecosystem_ids={OMNIONE}")
+    assert foreign_filter.status == 200 and foreign_filter.json["items"] == [] and foreign_filter.json["total"] == 0
+
+    # Exited user cannot read course detail (404); pending_consent member can read courses in their ecosystem.
+    _, exited_detail = await boundaries.app.asgi_client.get(
+        f"/api/v1/courses/{rb_course}", headers={"cookie": f"neos_session={exited_cookie}"}
+    )
+    assert exited_detail.status == 404
+
+    pending_user_id, pending_session_id = uuid.uuid4(), uuid.uuid4()
+    async with db() as session:
+        session.add(User(id=pending_user_id, display_name="Pending", username=f"pending_{uuid.uuid4().hex[:6]}"))
+        await session.flush()
+        session.add(Member(
+            id=uuid.uuid4(), ecosystem_id=RIVERBANK, user_id=pending_user_id,
+            member_id=f"MEM-PND-{uuid.uuid4().hex[:6]}", display_name="Pending", current_status="pending_consent",
+            role="user", created_at=datetime(2026, 3, 1), updated_at=datetime(2026, 3, 1),
+        ))
+        session.add(AuthSession(
+            id=pending_session_id, user_id=pending_user_id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        ))
+        await session.commit()
+    pending_cookie = make_session_cookie(str(pending_session_id), SECRET)
+    _, pending_list = await boundaries.app.asgi_client.get(
+        "/api/v1/courses?per_page=100", headers={"cookie": f"neos_session={pending_cookie}"}
+    )
+    assert pending_list.status == 200 and str(rb_course) in {i["id"] for i in pending_list.json["items"]}
+    _, pending_detail = await boundaries.app.asgi_client.get(
+        f"/api/v1/courses/{rb_course}", headers={"cookie": f"neos_session={pending_cookie}"}
+    )
+    assert pending_detail.status == 200
+
+    # PUT /courses/:id can bind same-ecosystem domain_id and unset domain_id / description via null.
+    set_domain = await _call(boundaries, "rhea", "put", f"/api/v1/courses/{rb_course}", {
+        "domain_id": str(RIVER_DOMAIN), "description": "Temp desc",
+    })
+    assert set_domain.status == 200 and set_domain.json["domain_id"] == str(RIVER_DOMAIN)
+    unset_domain = await _call(boundaries, "rhea", "put", f"/api/v1/courses/{rb_course}", {
+        "domain_id": None, "description": None,
+    })
+    assert unset_domain.status == 200
+    assert (await _course_snapshot(db, rb_course))[1] is None and (await _course_snapshot(db, rb_course))[3] is None
+
+
+async def test_member_badges_tags_and_quiz_pagination_boundaries(boundaries, db):
+    rudy_id = _row_id("rudy", RIVERBANK)
+    badge_key = f"helper_{uuid.uuid4().hex[:6]}"
+    hidden_global_id = uuid.uuid4()
+    pub_private_global_id = uuid.uuid4()
+    async with db() as session:
+        session.add(UserBadge(id=uuid.uuid4(), member_id=rudy_id, badge_key=badge_key, badge_name="Helper"))
+        session.add(UserTag(id=uuid.uuid4(), member_id=rudy_id, tag_category="skill", tag_key="facilitation", tag_value="practitioner"))
+        session.add(Quiz(
+            id=hidden_global_id, title="NodeAdmin Draft Global", ecosystem_id=None,
+            is_published=False, visibility="private",
+            survey_json={"elements": [{"name": "q1", "type": "text", "correctAnswer": "secret"}]},
+        ))
+        session.add(Quiz(
+            id=pub_private_global_id, title="Global Private Published", ecosystem_id=None,
+            is_published=True, visibility="private",
+        ))
+        await session.commit()
+
+    quiz_id = await _quiz(db)
+
+    for suffix, key, expected in (
+        ("badges", "badge_key", badge_key),
+        ("tags", "tag_key", "facilitation"),
+    ):
+        assert (await _call(boundaries, "anon", "get", f"/api/v1/members/{rudy_id}/{suffix}")).status == 401
+        assert (await _call(boundaries, "rudy", "get", f"/api/v1/members/not-a-uuid/{suffix}")).status == 400
+        assert (await _call(boundaries, "rudy", "get", f"/api/v1/members/{uuid.uuid4()}/{suffix}")).status == 404
+        for allowed in ("rudy", "rhea"):
+            ok = await _call(boundaries, allowed, "get", f"/api/v1/members/{rudy_id}/{suffix}")
+            assert ok.status == 200, (allowed, ok.text)
+            assert any(item[key] == expected for item in ok.json["items"])
+        for outsider in ("sami", "lani", "hal"):
+            denied = await _call(boundaries, outsider, "get", f"/api/v1/members/{rudy_id}/{suffix}")
+            assert denied.status == 404, (outsider, suffix, denied.text)
+
+    # Published non-public global quiz must not leak in GET /quizzes for normal members;
+    # NodeAdmin (lani) can list and read editable unpublished global quizzes.
+    rudy_quizzes = await _call(boundaries, "rudy", "get", "/api/v1/quizzes?per_page=100")
+    assert rudy_quizzes.status == 200
+    rudy_quiz_ids = {q["id"] for q in rudy_quizzes.json["items"]}
+    assert str(pub_private_global_id) not in rudy_quiz_ids and str(hidden_global_id) not in rudy_quiz_ids
+
+    lani_quizzes = await _call(boundaries, "lani", "get", "/api/v1/quizzes?per_page=100")
+    assert lani_quizzes.status == 200
+    lani_quiz_ids = {q["id"] for q in lani_quizzes.json["items"]}
+    assert str(hidden_global_id) in lani_quiz_ids and str(pub_private_global_id) in lani_quiz_ids
+
+    lani_detail = await _call(boundaries, "lani", "get", f"/api/v1/quizzes/{hidden_global_id}")
+    assert lani_detail.status == 200 and lani_detail.json["survey_json"]["elements"][0]["correctAnswer"] == "secret"
+
+    for path in (
+        "/api/v1/quizzes?page=abc",
+        f"/api/v1/quizzes/{quiz_id}/results?page=abc",
+        f"/api/v1/quizzes/{quiz_id}/results/all?per_page=nope",
+        f"/api/v1/members/{rudy_id}/quiz-history?page=abc",
+    ):
+        resp = await _call(boundaries, "rhea", "get", path)
+        assert resp.status == 400, (path, resp.status, resp.text)
+
+    assert (await _call(boundaries, "rhea", "post", "/api/v1/quizzes", {})).status == 400

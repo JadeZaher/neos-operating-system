@@ -14,14 +14,19 @@ import uuid
 import datetime as _dt
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sanic import Blueprint, json
 from sanic.request import Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from neos_agent.db.course_models import Course, Quiz
-from neos_agent.api.helpers import require_auth, get_ecosystem_ids
+from neos_agent.db.models import Domain, Member
+from neos_agent.api.errors import ApiError
+from neos_agent.api.guards import caller_in, caller_user_id
+from neos_agent.api.helpers import get_ecosystem_ids, parse_pagination, require_auth
+from neos_agent.api.policy import can_manage_onboarding
+from neos_agent.api.quizzes import quiz_steward_or_error
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +120,9 @@ def _quiz_summary(q: Quiz) -> dict:
     ).model_dump(mode="json")
 
 
-def _course_to_detail(c: Course) -> dict:
+def _course_to_detail(c: Course, *, include_unpublished: bool = False) -> dict:
+    quizzes = c.quizzes or []
+    visible_quizzes = quizzes if include_unpublished else [q for q in quizzes if q.is_published]
     return CourseDetail(
         id=c.id,
         ecosystem_id=c.ecosystem_id,
@@ -127,7 +134,7 @@ def _course_to_detail(c: Course) -> dict:
         created_at=c.created_at,
         updated_at=c.updated_at,
         created_by=c.created_by,
-        quizzes=[_quiz_summary(q) for q in (c.quizzes or [])],
+        quizzes=[_quiz_summary(q) for q in visible_quizzes],
     ).model_dump(mode="json")
 
 
@@ -138,52 +145,80 @@ def _course_to_detail(c: Course) -> dict:
 
 @courses_api_bp.get("/")
 async def list_courses(request: Request):
-    """GET /api/v1/courses -- Paginated list of courses scoped to ecosystem.
+    """GET /api/v1/courses -- Paginated list of courses scoped to caller's ecosystems.
 
-    Query params: q (search title), page (default 1), per_page (default 25, max 100).
+    Query params: ecosystem_id, q (search title), page (default 1), per_page (default 25, max 100).
     """
     member, err = require_auth(request)
     if err:
         return err
 
-    eco_ids = get_ecosystem_ids(request)
+    page_request = parse_pagination(request)
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
-    offset = (page - 1) * per_page
+    eco_filter: uuid.UUID | None = None
+    eco_id_str = request.args.get("ecosystem_id")
+    if eco_id_str:
+        try:
+            eco_filter = uuid.UUID(eco_id_str)
+        except ValueError:
+            return json({"error": "Invalid ecosystem_id"}, status=400)
+
+    has_explicit_eco_list = bool(request.args.get("ecosystem_ids"))
+    selected_ids = get_ecosystem_ids(request)
 
     async with request.app.ctx.db() as session:
-        stmt = select(Course).order_by(Course.sort_order.asc(), Course.created_at.desc())
+        memberships = (
+            await session.scalars(
+                select(Member).where(
+                    Member.user_id == caller_user_id(request),
+                    Member.current_status.in_(("active", "pending_consent")),
+                )
+            )
+        ).all()
+        readable_ids = [m.ecosystem_id for m in memberships]
+        readable_set = set(readable_ids)
+        if eco_filter is not None:
+            if has_explicit_eco_list:
+                allowed_ids = [eco_filter] if (eco_filter in readable_set and eco_filter in set(selected_ids)) else []
+            else:
+                allowed_ids = [eco_filter] if eco_filter in readable_set else []
+        elif has_explicit_eco_list or selected_ids:
+            selected_set = set(selected_ids)
+            allowed_ids = [eid for eid in readable_ids if eid in selected_set]
+        else:
+            allowed_ids = readable_ids
 
-        if eco_ids:
-            stmt = stmt.where(Course.ecosystem_id.in_(eco_ids))
+        if not allowed_ids:
+            return json({
+                "items": [],
+                "total": 0,
+                "page": page_request.page,
+                "per_page": page_request.per_page,
+            })
+
+        stmt = (
+            select(Course)
+            .where(Course.ecosystem_id.in_(allowed_ids))
+            .order_by(Course.sort_order.asc(), Course.created_at.desc())
+        )
 
         search = request.args.get("q")
         if search:
             pattern = f"%{_escape_like(search)}%"
             stmt = stmt.where(Course.title.ilike(pattern))
 
-        count_stmt = stmt.with_only_columns(
-            *[c for c in Course.__table__.c if c.key == "id"]
-        )
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = await session.scalar(count_stmt) or 0
 
-        total_result = await session.execute(
-            select(Course.id).where(
-                *([Course.ecosystem_id.in_(eco_ids)] if eco_ids else []),
-                *([Course.title.ilike(f"%{_escape_like(search)}%")] if search else []),
-            )
-        )
-        total = len(total_result.scalars().all())
-
-        stmt = stmt.offset(offset).limit(per_page)
+        stmt = stmt.offset(page_request.offset).limit(page_request.per_page)
         result = await session.execute(stmt)
         courses = result.scalars().all()
 
     return json({
         "items": [_course_to_list_item(c) for c in courses],
         "total": total,
-        "page": page,
-        "per_page": per_page,
+        "page": page_request.page,
+        "per_page": page_request.per_page,
     })
 
 
@@ -206,11 +241,15 @@ async def get_course(request: Request, course_id: str):
             .options(selectinload(Course.quizzes))
         )
         course = result.scalar_one_or_none()
+        if course is None:
+            return json({"error": "Course not found"}, status=404)
 
-    if course is None:
-        return json({"error": "Course not found"}, status=404)
+        row = await caller_in(session, request, course.ecosystem_id)
+        editable = can_manage_onboarding(row, course.ecosystem_id)
+        if not editable and (row is None or row.current_status not in {"active", "pending_consent"}):
+            raise ApiError(404, "Course not found")
 
-    return json(_course_to_detail(course))
+    return json(_course_to_detail(course, include_unpublished=editable))
 
 
 @courses_api_bp.post("/")
@@ -220,23 +259,31 @@ async def create_course(request: Request):
     if err:
         return err
 
+    raw_body = request.json if request.json is not None else {}
+    if not isinstance(raw_body, dict):
+        return json({"error": "Invalid course request"}, status=400)
     try:
-        body = CourseCreateRequest.model_validate(request.json or {})
-    except Exception as e:
-        return json({"error": str(e)}, status=400)
-
-    course = Course(
-        id=uuid.uuid4(),
-        ecosystem_id=body.ecosystem_id,
-        domain_id=body.domain_id,
-        title=body.title,
-        description=body.description,
-        created_by=body.created_by,
-        is_onboarding_required=body.is_onboarding_required,
-        sort_order=body.sort_order,
-    )
+        body = CourseCreateRequest.model_validate(raw_body)
+    except ValidationError:
+        return json({"error": "Invalid course request"}, status=400)
 
     async with request.app.ctx.db() as session:
+        author = await quiz_steward_or_error(session, request, body.ecosystem_id, creating=True)
+        if body.domain_id is not None:
+            domain_ecosystem = await session.scalar(select(Domain.ecosystem_id).where(Domain.id == body.domain_id))
+            if domain_ecosystem is None or domain_ecosystem != body.ecosystem_id:
+                raise ApiError(400, "Choose a domain of the course's ecosystem", {"field": "domain_id"})
+
+        course = Course(
+            id=uuid.uuid4(),
+            ecosystem_id=body.ecosystem_id,
+            domain_id=body.domain_id,
+            title=body.title,
+            description=body.description,
+            created_by=author.id if isinstance(author, Member) else None,
+            is_onboarding_required=body.is_onboarding_required,
+            sort_order=body.sort_order,
+        )
         session.add(course)
         await session.commit()
         await session.refresh(course)
@@ -256,23 +303,31 @@ async def update_course(request: Request, course_id: str):
     except ValueError:
         return json({"error": "Invalid course ID"}, status=400)
 
+    raw_body = request.json if request.json is not None else {}
+    if not isinstance(raw_body, dict):
+        return json({"error": "Invalid course request"}, status=400)
     try:
-        body = CourseUpdateRequest.model_validate(request.json or {})
-    except Exception as e:
-        return json({"error": str(e)}, status=400)
+        body = CourseUpdateRequest.model_validate(raw_body)
+    except ValidationError:
+        return json({"error": "Invalid course request"}, status=400)
 
     async with request.app.ctx.db() as session:
-        result = await session.execute(select(Course).where(Course.id == cid))
+        result = await session.execute(select(Course).where(Course.id == cid).with_for_update())
         course = result.scalar_one_or_none()
 
         if course is None:
             return json({"error": "Course not found"}, status=404)
 
-        if body.domain_id is not None:
+        await quiz_steward_or_error(session, request, course.ecosystem_id)
+        if "domain_id" in body.model_fields_set:
+            if body.domain_id is not None:
+                domain_ecosystem = await session.scalar(select(Domain.ecosystem_id).where(Domain.id == body.domain_id))
+                if domain_ecosystem is None or domain_ecosystem != course.ecosystem_id:
+                    raise ApiError(400, "Choose a domain of the course's ecosystem", {"field": "domain_id"})
             course.domain_id = body.domain_id
         if body.title is not None:
             course.title = body.title
-        if body.description is not None:
+        if "description" in body.model_fields_set:
             course.description = body.description
         if body.is_onboarding_required is not None:
             course.is_onboarding_required = body.is_onboarding_required

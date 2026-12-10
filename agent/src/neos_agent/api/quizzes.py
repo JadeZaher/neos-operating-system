@@ -12,6 +12,7 @@ import logging
 import re
 import uuid
 import datetime as _dt
+from pydantic import ValidationError
 from sanic import Blueprint, json
 from sanic.request import Request
 from sqlalchemy import delete as sa_delete, select, or_, and_, func
@@ -32,7 +33,7 @@ from neos_agent.db.models import Domain, Member, QuizAssignment, Team
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import caller_in, caller_user_id
 from neos_agent.services.join_gates import activate_if_ready, completion_questions, quiz_attempt_complete, quiz_fingerprint, quiz_questions, same_answer_value, verify_quiz_completion
-from neos_agent.api.helpers import require_auth, require_auth_user, require_admin, get_ecosystem_ids
+from neos_agent.api.helpers import require_auth, require_auth_user, require_admin, get_ecosystem_ids, get_authorized_ecosystem_ids, parse_pagination
 from neos_agent.api.policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -229,9 +230,8 @@ async def list_quizzes(request: Request):
     if err:
         return err
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
-    offset = (page - 1) * per_page
+    page_request = parse_pagination(request)
+    page, per_page, offset = page_request.page, page_request.per_page, page_request.offset
 
     async with request.app.ctx.db() as session:
         filters = []
@@ -239,8 +239,17 @@ async def list_quizzes(request: Request):
         readable_ids = [m.ecosystem_id for m in memberships if m.current_status in {"active", "pending_consent"}]
         steward_ids = [m.ecosystem_id for m in memberships if can_manage_onboarding(m, m.ecosystem_id)]
         quiz_ecosystem = func.coalesce(Quiz.ecosystem_id, Course.ecosystem_id)
-        filters.append(or_(quiz_ecosystem.in_(steward_ids), and_(Quiz.is_published.is_(True),
-            or_(quiz_ecosystem.is_(None), quiz_ecosystem.in_(readable_ids)))))
+        public_clauses = [
+            and_(quiz_ecosystem.is_(None), Quiz.visibility == "public"),
+            quiz_ecosystem.in_(readable_ids),
+        ]
+        visibility_or = [
+            quiz_ecosystem.in_(steward_ids),
+            and_(Quiz.is_published.is_(True), or_(*public_clauses)),
+        ]
+        if getattr(request.ctx, "node_admin", False):
+            visibility_or.append(quiz_ecosystem.is_(None))
+        filters.append(or_(*visibility_or))
 
         course_id_str = request.args.get("course_id")
         if course_id_str:
@@ -326,7 +335,7 @@ async def get_quiz(request: Request, quiz_id: str):
         ecosystem_id, course = await _quiz_ecosystem(session, quiz)
         row = await caller_in(session, request, ecosystem_id) if ecosystem_id else None
         editable = can_manage_onboarding(row, ecosystem_id) if ecosystem_id else False
-        if ecosystem_id is None and not candidate and getattr(request.ctx, "is_node_admin", False):
+        if ecosystem_id is None and not candidate and getattr(request.ctx, "node_admin", False):
             await quiz_steward_or_error(session, request, None)
             editable = True
         if candidate:
@@ -348,8 +357,8 @@ async def create_quiz(request: Request):
 
     try:
         body = QuizCreateRequest.model_validate(request.json or {})
-    except Exception as e:
-        return json({"error": str(e)}, status=400)
+    except ValidationError:
+        return json({"error": "Invalid quiz request"}, status=400)
 
     async with request.app.ctx.db() as session:
         author = await quiz_steward_or_error(session, request, body.ecosystem_id, creating=True)
@@ -400,8 +409,8 @@ async def update_quiz(request: Request, quiz_id: str):
 
     try:
         body = QuizUpdateRequest.model_validate(request.json or {})
-    except Exception as e:
-        return json({"error": str(e)}, status=400)
+    except ValidationError:
+        return json({"error": "Invalid quiz request"}, status=400)
 
     async with request.app.ctx.db() as session:
         quiz = await _stewarded_quiz(session, request, quiz_id, for_update=True)  # FX-Onboard A2
@@ -543,8 +552,8 @@ async def submit_quiz(request: Request, quiz_id: str):
 
     try:
         body = QuizSubmitRequest.model_validate(request.json or {})
-    except Exception as e:
-        return json({"error": str(e)}, status=400)
+    except ValidationError:
+        return json({"error": "Invalid quiz submission"}, status=400)
 
     async with request.app.ctx.db() as session:
         quiz_row = await session.execute(select(Quiz).where(Quiz.id == qid).with_for_update())
@@ -614,9 +623,8 @@ async def get_quiz_results(request: Request, quiz_id: str):
     if err:
         return err
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
-    offset = (page - 1) * per_page
+    page_request = parse_pagination(request)
+    page, per_page, offset = page_request.page, page_request.per_page, page_request.offset
 
     async with request.app.ctx.db() as session:
         qid = (await _stewarded_quiz(session, request, quiz_id)).id
@@ -670,9 +678,8 @@ async def get_quiz_results_admin(request: Request, quiz_id: str):
     if err:
         return err
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
-    offset = (page - 1) * per_page
+    page_request = parse_pagination(request)
+    page, per_page, offset = page_request.page, page_request.per_page, page_request.offset
 
     async with request.app.ctx.db() as session:
         quiz = await _stewarded_quiz(session, request, quiz_id)
@@ -749,6 +756,24 @@ async def get_own_quiz_result(request: Request, result_id: uuid.UUID):
         return json(item)
 
 
+async def _visible_member_or_404(
+    session,
+    request: Request,
+    mid: uuid.UUID,
+    caller_member: Member,
+) -> Member:
+    """Return `mid`'s Member row only if it belongs to the caller or an ecosystem they are authorized for."""
+    target = await session.get(Member, mid)
+    caller_uid = caller_user_id(request)
+    same_owner = target is not None and (
+        (caller_uid is not None and target.user_id == caller_uid)
+        or (caller_member.user_id is not None and target.user_id == caller_member.user_id)
+    )
+    if target is None or not (same_owner or target.ecosystem_id in set(get_authorized_ecosystem_ids(request))):
+        raise ApiError(404, "Member not found")
+    return target
+
+
 @quizzes_api_bp.get("/members/<member_id:str>/quiz-history")
 async def get_member_quiz_history(request: Request, member_id: str):
     """GET /api/v1/members/:member_id/quiz-history -- Member's quiz results with quiz info: the member themselves (any
@@ -762,13 +787,13 @@ async def get_member_quiz_history(request: Request, member_id: str):
     except ValueError:
         return json({"error": "Invalid member ID"}, status=400)
 
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(100, max(1, int(request.args.get("per_page", 25))))
-    offset = (page - 1) * per_page
+    page_request = parse_pagination(request)
+    page, per_page, offset = page_request.page, page_request.per_page, page_request.offset
 
+    caller_uid = caller_user_id(request)
     async with request.app.ctx.db() as session:
         target = await session.get(Member, mid)
-        own = target is not None and target.user_id == member.user_id
+        own = target is not None and caller_uid is not None and target.user_id == caller_uid
         if target is None or not (own or can_manage_onboarding(
                 await caller_in(session, request, target.ecosystem_id), target.ecosystem_id)):
             raise ApiError(404, "Member not found")
@@ -817,6 +842,7 @@ async def get_member_badges(request: Request, member_id: str):
         return json({"error": "Invalid member ID"}, status=400)
 
     async with request.app.ctx.db() as session:
+        await _visible_member_or_404(session, request, mid, member)
         result = await session.execute(
             select(UserBadge)
             .where(UserBadge.member_id == mid)
@@ -840,6 +866,7 @@ async def get_member_tags(request: Request, member_id: str):
         return json({"error": "Invalid member ID"}, status=400)
 
     async with request.app.ctx.db() as session:
+        await _visible_member_or_404(session, request, mid, member)
         result = await session.execute(
             select(UserTag)
             .where(UserTag.member_id == mid)
