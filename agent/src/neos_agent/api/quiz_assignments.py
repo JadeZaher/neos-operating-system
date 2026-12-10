@@ -23,7 +23,7 @@ from neos_agent.db.models import Member, QuizAssignment
 from neos_agent.db.course_models import Quiz
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_in, caller_user_id
-from neos_agent.api.helpers import get_ecosystem_ids
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body
 from neos_agent.api.policy import can_manage_onboarding
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.quiz_assignments import (
@@ -124,11 +124,7 @@ async def list_quiz_assignments(request: Request):
 async def create_quiz_assignment(request: Request):
     """POST /api/v1/quiz-assignments -- A steward of the member's ecosystem assigns them one of its quizzes (or a
     quiz of no ecosystem); `assigned_by` is the steward's row there."""
-    body = request.json or {}
-    try:
-        create_req = QuizAssignmentCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    create_req = parse_body(request, QuizAssignmentCreateRequest)
 
     async with request.app.ctx.db() as session:
         target_member = await session.get(Member, create_req.member_id)

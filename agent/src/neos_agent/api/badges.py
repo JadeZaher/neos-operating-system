@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from neos_agent.db.models import BadgeDefinition
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, require_admin
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, require_admin
 from neos_agent.api.policy import can_administer_ecosystem
 from neos_agent.api.schemas.badges import (
     BadgeDefinitionCreateRequest,
@@ -121,11 +121,7 @@ async def create_badge(request: Request):
     Accepts JSON: BadgeDefinitionCreateRequest
     Returns JSON: BadgeDefinitionSchema with 201 status.
     """
-    body = request.json or {}
-    try:
-        create_req = BadgeDefinitionCreateRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    create_req = parse_body(request, BadgeDefinitionCreateRequest)
 
     ecosystem_id = create_req.ecosystem_id
     if ecosystem_id is None:
@@ -164,11 +160,7 @@ async def create_badge(request: Request):
 @authenticated
 async def update_badge(request: Request, badge_id: uuid.UUID):
     """PUT /api/v1/badges/:id -- Update non-None fields of a badge definition."""
-    body = request.json or {}
-    try:
-        update_req = BadgeDefinitionUpdateRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    update_req = parse_body(request, BadgeDefinitionUpdateRequest)
 
     async with request.app.ctx.db() as session:
         badge = await _visible_badge(session, request, badge_id)

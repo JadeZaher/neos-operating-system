@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from neos_agent.db.models import Member, Team, TeamMembership
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_ecosystem_ids
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body
 from neos_agent.api.policy import can_administer_ecosystem
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.teams import (
@@ -167,11 +167,7 @@ async def create_team(request: Request):
     Accepts JSON: TeamCreateRequest
     Returns JSON: TeamSchema with 201 status.
     """
-    body = request.json or {}
-    try:
-        create_req = TeamCreateRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    create_req = parse_body(request, TeamCreateRequest)
 
     ecosystem_id = create_req.ecosystem_id
     if ecosystem_id is None:
@@ -200,11 +196,7 @@ async def create_team(request: Request):
 @authenticated
 async def update_team(request: Request, team_id: uuid.UUID):
     """PUT /api/v1/teams/:id -- Update non-None fields of a team."""
-    body = request.json or {}
-    try:
-        update_req = TeamUpdateRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    update_req = parse_body(request, TeamUpdateRequest)
 
     async with request.app.ctx.db() as session:
         team, _ = await _managed_team(session, request, team_id)
@@ -285,11 +277,7 @@ async def add_team_member(request: Request, team_id: uuid.UUID):
     Accepts JSON: TeamMemberAddRequest
     Returns JSON: TeamMemberSchema with 201 status. Idempotent if already a member.
     """
-    body = request.json or {}
-    try:
-        add_req = TeamMemberAddRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    add_req = parse_body(request, TeamMemberAddRequest)
 
     async with request.app.ctx.db() as session:
         team, administrator = await _managed_team(session, request, team_id)
@@ -408,7 +396,8 @@ async def list_team_quizzes(request: Request, team_id: uuid.UUID):
 @authenticated
 async def assign_team_quiz(request: Request, team_id: uuid.UUID):
     from neos_agent.db.course_models import Quiz
-    from neos_agent.api.quizzes import copy_quiz, quiz_steward_or_error
+    from neos_agent.api.guards import quiz_steward_or_error
+    from neos_agent.api.quizzes import copy_quiz
     body = request.json or {}
     try:
         quiz_id = uuid.UUID(str(body.get("quiz_id")))
@@ -438,7 +427,7 @@ async def assign_team_quiz(request: Request, team_id: uuid.UUID):
 @authenticated
 async def unassign_team_quiz(request: Request, team_id: uuid.UUID):
     from neos_agent.db.course_models import Quiz
-    from neos_agent.api.quizzes import quiz_steward_or_error
+    from neos_agent.api.guards import quiz_steward_or_error
     try:
         quiz_id = uuid.UUID(str((request.json or {}).get("quiz_id")))
     except (TypeError, ValueError):

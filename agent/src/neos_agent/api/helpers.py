@@ -5,8 +5,11 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
+from typing import Any, TypeVar
 
+from pydantic import BaseModel, ValidationError
 from sanic import json
+from sanic.exceptions import BadRequest
 from sanic.request import Request
 from sqlalchemy import or_, cast, String, Text, select, text, literal
 
@@ -276,3 +279,44 @@ def _integer_query_arg(request: Request, name: str, default: int) -> int:
         return int(raw)
     except ValueError:
         raise ApiError(400, f"Query parameter '{name}' must be a whole number") from None
+
+
+_BodyModel = TypeVar("_BodyModel", bound=BaseModel)
+
+
+def parse_json_object(request: Request) -> dict[str, Any]:
+    """Return the parsed JSON object from `request` (None -> {}), raising ApiError 400 on malformed or non-object payloads."""
+    try:
+        raw = request.json
+    except (BadRequest, ValueError):
+        raise ApiError(400, "Invalid JSON payload") from None
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ApiError(400, "JSON object required")
+    return raw
+
+
+def validate_body(
+    raw: dict[str, Any],
+    schema: type[_BodyModel],
+    *,
+    error_message: str = "Invalid request",
+) -> _BodyModel:
+    """Validate a JSON object mapping against `schema` without leaking Pydantic or internal exception strings."""
+    if not isinstance(raw, dict):
+        raise ApiError(400, "JSON object required")
+    try:
+        return schema.model_validate(raw)
+    except ValidationError:
+        raise ApiError(400, error_message) from None
+
+
+def parse_body(
+    request: Request,
+    schema: type[_BodyModel],
+    *,
+    error_message: str = "Invalid request",
+) -> _BodyModel:
+    """Parse `request` as a JSON object and validate against `schema`."""
+    return validate_body(parse_json_object(request), schema, error_message=error_message)

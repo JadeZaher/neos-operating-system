@@ -26,6 +26,7 @@ from neos_agent.api.schemas.ethos_access import (
 from neos_agent.db.models import EthosUserAccess, Member
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import JOIN_REQUIRED, authenticated, caller_in, caller_in_or_join_required
+from neos_agent.api.helpers import parse_body
 from neos_agent.api.policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -141,11 +142,7 @@ async def list_ethos_access(request: Request, ecosystem_id: uuid.UUID):
 @authenticated
 async def grant_ethos_access(request: Request, ecosystem_id: uuid.UUID):
     """POST /api/v1/ethos/:ecosystem_id/access -- Its stewards: grant one of its members access (granted_by = the steward's row)."""
-    body = request.json or {}
-    try:
-        grant_req = EthosAccessGrantRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    grant_req = parse_body(request, EthosAccessGrantRequest)
 
     async with request.app.ctx.db() as session:
         granter = await _onboarding_steward(session, request, ecosystem_id)

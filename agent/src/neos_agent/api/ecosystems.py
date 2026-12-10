@@ -27,7 +27,7 @@ from neos_agent.services.member_messaging import owner_contact
 
 from .errors import ApiError
 from .guards import authenticated, caller_in, caller_user_id
-from .helpers import _escape_like, parse_pagination, require_auth_user
+from .helpers import _escape_like, parse_body, parse_json_object, parse_pagination, require_auth_user, validate_body
 from .policy import can_administer_ecosystem, can_manage_onboarding, can_update_ecosystem
 from .schemas import (
     EcosystemCreateRequest,
@@ -253,11 +253,7 @@ async def create_ecosystem(request: Request):
     """
     member = request.ctx.member
 
-    body = request.json or {}
-    try:
-        create_req = EcosystemCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, EcosystemCreateRequest)
 
     # Sanitize website URL
     website = create_req.website
@@ -426,11 +422,8 @@ async def update_ecosystem(request: Request, ecosystem_id: uuid.UUID):
     Accepts JSON: EcosystemUpdateRequest
     Returns JSON: EcosystemDetail
     """
-    body = request.json or {}
-    try:
-        update_req = EcosystemUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    body = parse_json_object(request)
+    update_req = validate_body(body, EcosystemUpdateRequest)
 
     async with request.app.ctx.db() as db:
         eco, caller = await _ecosystem_as_member_or_error(db, request, ecosystem_id)

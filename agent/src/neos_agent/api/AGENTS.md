@@ -334,9 +334,13 @@ in `tests/test_api_contracts.py` is the executable version of the examples.
 | `guards.caller_in` | `await caller_in(session, request, ecosystem_id) -> Member \| None` | per-ecosystem decisions made on the session's default row |
 | `guards.reachable_ecosystem_ids` | `await reachable_ecosystem_ids(session, request, include_pending=True) -> list[UUID]` | the inline active+pending membership query in `get_agreement` |
 | `guards.caller_in_or_join_required` | `await caller_in_or_join_required(session, request, ecosystem_id, *, not_found=..., join_message=...) -> Member` | a 404 that told a non-member the ecosystem does not exist; see "Join-first self-service writes" |
+| `guards.quiz_steward_or_error` | `await quiz_steward_or_error(session, request, ecosystem_id, *, creating=False) -> Member` | sibling imports of onboarding quiz stewardship checks across API modules |
 | `policy` | `is_steward(member)`, `is_steward_in(member, ecosystem_id)`, `can_manage_proposal(member, proposal)`, `can_edit_domain(member, domain)`, `can_conduct_agreement_ceremony(member, agreement)`, `can_assign_role(caller, target, new_role)`; also `ROLE_RANK`, `role_rank`, `has_role_at_least`, `is_proposal_author`, `is_domain_steward`, `is_profile_admin` | rules restated in REST, MCP and chat |
 | `errors.ApiError` | `raise ApiError(status, message, extra=None)` -> `{"error": message, **extra}` | hand-built error JSON |
 | `errors.get_scoped_or_404` | `await get_scoped_or_404(session, request, Model, entity_id, *, options=(), label="Proposal", ecosystem_ids=None, include_shared=True)` | fail-open detail scoping; 403s that confirm a row exists |
+| `helpers.parse_json_object` | `parse_json_object(request) -> dict[str, Any]` | `request.json or {}` letting arrays/scalars or malformed JSON trigger 500s |
+| `helpers.validate_body` | `validate_body(raw, Schema, *, error_message="Invalid request") -> Schema` | `except Exception as e: ... f"Invalid request: {e}"` leaks |
+| `helpers.parse_body` | `parse_body(request, Schema, *, error_message="Invalid request") -> Schema` | repeated JSON object parsing + Pydantic validation boilerplate |
 | `helpers.parse_pagination` | `parse_pagination(request, default=25, cap=100) -> Page` (`page`, `per_page`, `offset`) | `?page=abc` -> 500 |
 | `auth.ecosystem_scope` | `restrict_to_ecosystems(stmt, Model, ecosystem_ids, *, include_shared=True)`; `EcosystemScope.filter(stmt, Model)` | fail-open `if eco_ids:` filters |
 

@@ -7,8 +7,8 @@ from __future__ import annotations
 import logging
 
 from neos_agent.ai.provider import acompletion, is_ai_enabled
+from neos_agent.api.helpers import parse_body
 from neos_agent.api.schemas.ai_assist import AiAssistRequest
-from pydantic import ValidationError
 from sanic import Blueprint
 from sanic.request import Request
 from sanic.response import json as json_response
@@ -36,11 +36,7 @@ async def assist(request: Request):
     if not member:
         return json_response({"error": "Authentication required"}, status=401)
 
-    body = request.json or {}
-    try:
-        req = AiAssistRequest(**body)
-    except ValidationError as e:
-        return json_response({"error": f"Invalid request: {e}"}, status=400)
+    req = parse_body(request, AiAssistRequest)
 
     field_label = req.field_label.strip()
     field_context = req.field_context.strip()

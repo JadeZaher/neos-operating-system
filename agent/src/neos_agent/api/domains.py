@@ -41,7 +41,7 @@ from neos_agent.db.models import (
 from neos_agent.db.course_models import Quiz, QuizResult
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_ecosystem_ids, apply_ecosystem_name_filter, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter
+from neos_agent.api.helpers import get_ecosystem_ids, apply_ecosystem_name_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter, validate_body
 from neos_agent.api.policy import can_create_domain, can_edit_domain, is_domain_steward, is_profile_admin
 from neos_agent.api.policy import can_change_domain_authority, is_active_member_in  # G-Maint
 from neos_agent.api.policy import can_manage_onboarding  # domain quiz results
@@ -319,11 +319,7 @@ async def create_domain(request: Request):
     Accepts JSON: DomainCreateRequest
     Returns JSON: DomainDetail with 201 status.
     """
-    body = request.json or {}
-    try:
-        create_req = DomainCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, DomainCreateRequest)
 
     if create_req.ecosystem_id not in get_ecosystem_ids(request):
         raise ApiError(403, "Access denied: ecosystem not in scope")
@@ -414,11 +410,8 @@ async def _authority_records(session, d: Domain, caller: Member | None, update_d
 @authenticated
 async def update_domain(request: Request, domain_id: uuid.UUID):
     """PUT /api/v1/domains/:id -- Update non-None fields of a domain."""
-    body = request.json or {}
-    try:
-        update_req = DomainUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    body = parse_json_object(request)
+    update_req = validate_body(body, DomainUpdateRequest)
 
     async with request.app.ctx.db() as session:
         d = await get_scoped_or_404(session, request, Domain, domain_id, label="Domain")
@@ -581,7 +574,8 @@ async def assign_quiz_to_domain(request: Request, domain_id_a: uuid.UUID):
 
     async with request.app.ctx.db() as session:
         domain = await get_scoped_or_404(session, request, Domain, domain_id_a, label="Domain")
-        from neos_agent.api.quizzes import copy_quiz, quiz_steward_or_error  # FX-Onboard A2/A9
+        from neos_agent.api.guards import quiz_steward_or_error  # FX-Onboard A2/A9
+        from neos_agent.api.quizzes import copy_quiz  # FX-Onboard A9
         steward = await quiz_steward_or_error(session, request, domain.ecosystem_id)
 
         quiz = await session.get(Quiz, quiz_id, with_for_update=True)
@@ -630,7 +624,7 @@ async def unassign_quiz_from_domain(request: Request, domain_id_u: uuid.UUID):
 
     async with request.app.ctx.db() as session:
         domain = await get_scoped_or_404(session, request, Domain, domain_id_u, label="Domain")
-        from neos_agent.api.quizzes import quiz_steward_or_error  # FX-Onboard A2
+        from neos_agent.api.guards import quiz_steward_or_error  # FX-Onboard A2
         await quiz_steward_or_error(session, request, domain.ecosystem_id)
 
         quiz = await session.get(Quiz, quiz_id, with_for_update=True)

@@ -23,10 +23,9 @@ from sqlalchemy.orm import selectinload
 from neos_agent.db.course_models import Course, Quiz
 from neos_agent.db.models import Domain, Member
 from neos_agent.api.errors import ApiError
-from neos_agent.api.guards import caller_in, caller_user_id
+from neos_agent.api.guards import caller_in, caller_user_id, quiz_steward_or_error
 from neos_agent.api.helpers import get_ecosystem_ids, parse_pagination, require_auth
 from neos_agent.api.policy import can_manage_onboarding
-from neos_agent.api.quizzes import quiz_steward_or_error
 
 logger = logging.getLogger(__name__)
 

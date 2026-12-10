@@ -45,7 +45,7 @@ from .agreement_vocabulary import (
 from neos_agent.services import dates
 from .errors import ApiError, get_scoped_or_404
 from .guards import authenticated, caller_in, reachable_ecosystem_ids
-from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_pagination, serialize_shared_ecosystem_ids
+from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, validate_body
 from .policy import can_conduct_agreement_ceremony, can_register_agreement, is_active_member_in, is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.services.agreement_consent import (
@@ -628,11 +628,8 @@ async def create_agreement(request: Request):
     Accepts JSON: AgreementCreateRequest
     Returns JSON: AgreementDetail with 201 status.
     """
-    body = request.json or {}
-    try:
-        create_req = AgreementCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    body = parse_json_object(request)
+    create_req = validate_body(body, AgreementCreateRequest)
 
     # Authorized ecosystems are the caller's active memberships (policy.is_active_member_in).
     if create_req.ecosystem_id not in get_authorized_ecosystem_ids(request):
@@ -701,11 +698,8 @@ async def update_agreement(request: Request, agreement_id: uuid.UUID):
     Accepts JSON: AgreementUpdateRequest (only non-None fields are applied).
     Returns JSON: AgreementDetail
     """
-    body = request.json or {}
-    try:
-        update_req = AgreementUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    body = parse_json_object(request)
+    update_req = validate_body(body, AgreementUpdateRequest)
 
     async with request.app.ctx.db() as db:
         agreement = await get_scoped_or_404(
@@ -822,10 +816,7 @@ async def record_ceremony_evidence(request: Request, agreement_id: uuid.UUID):
     Accepts JSON: {"stage": "advice"|"test", "note": "..."}
     Returns JSON: AgreementDetail with 201 status.
     """
-    try:
-        evidence_request = AgreementCeremonyEvidenceRequest(**(request.json or {}))
-    except Exception as exc:
-        raise ApiError(400, f"Invalid request: {exc}") from None
+    evidence_request = parse_body(request, AgreementCeremonyEvidenceRequest)
 
     async with request.app.ctx.db() as db:
         agreement = await get_scoped_or_404(
@@ -1025,10 +1016,7 @@ async def _locked_caller(db, request: Request, agreement: Agreement) -> Member |
 @authenticated
 async def attest_agreement_consent(request: Request, agreement_id: uuid.UUID):
     """Record the caller's explicit acceptance of the current agreement version."""
-    try:
-        consent_request = AgreementConsentRequest(**(request.json or {}))
-    except Exception as exc:
-        raise ApiError(400, f"Invalid request: {exc}") from None
+    consent_request = parse_body(request, AgreementConsentRequest)
 
     async with request.app.ctx.db() as db:
         agreement = await get_scoped_or_404(
@@ -1058,10 +1046,7 @@ async def attest_agreement_consent(request: Request, agreement_id: uuid.UUID):
 @authenticated
 async def withdraw_agreement_consent(request: Request, agreement_id: uuid.UUID):
     """Withdraw the caller's personal consent and reverse its alignment credit."""
-    try:
-        withdrawal = AgreementConsentWithdrawalRequest(**(request.json or {}))
-    except Exception as exc:
-        raise ApiError(400, f"Invalid request: {exc}") from None
+    withdrawal = parse_body(request, AgreementConsentWithdrawalRequest)
 
     async with request.app.ctx.db() as db:
         agreement = await get_scoped_or_404(

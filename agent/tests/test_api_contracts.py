@@ -8,16 +8,19 @@ create_app over a file-backed SQLite database.
 
 from __future__ import annotations
 
+import ast
 import json as jsonlib
+import pathlib
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import quote
 
 import pytest
 import pytest_asyncio
+from pydantic import BaseModel, Field
 from sanic import Blueprint, Sanic, json
 from sqlalchemy import create_engine, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -26,7 +29,8 @@ from sqlalchemy.orm import Session
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
 from neos_agent.api.errors import ApiError, get_scoped_or_404, register_api_errors
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
-from neos_agent.api.helpers import get_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
+from neos_agent.api.notifications import notifications_api_bp
 from neos_agent.api.policy import (
     assignable_roles,
     can_assign_role,
@@ -152,6 +156,29 @@ async def get_probe_proposal_owner_only(request, proposal_id: uuid.UUID):
     return json({"proposal_id": proposal.proposal_id})
 
 
+class _ProbeBodyRequest(BaseModel):
+    name: str = Field(min_length=1)
+    count: int = 1
+
+
+class _ProbeOptionalRequest(BaseModel):
+    label: str = "default"
+
+
+@probe_bp.post("/body")
+@authenticated
+async def post_probe_body(request):
+    parsed = parse_body(request, _ProbeBodyRequest)
+    return json({"name": parsed.name, "count": parsed.count})
+
+
+@probe_bp.post("/body-optional")
+@authenticated
+async def post_probe_optional_body(request):
+    parsed = parse_body(request, _ProbeOptionalRequest)
+    return json({"label": parsed.label})
+
+
 def _probe_app(session_factory) -> Sanic:
     """Blueprint app; the x-test-as header picks who is signed in."""
     app = Sanic(f"test-contracts-{uuid.uuid4().hex[:8]}")
@@ -177,6 +204,7 @@ def _probe_app(session_factory) -> Sanic:
         request.ctx.selected_ecosystem_ids = [eco for eco in authorized if eco == person.session_ecosystem]
 
     app.blueprint(probe_bp)
+    app.blueprint(notifications_api_bp)
     return app
 
 
@@ -540,3 +568,173 @@ def test_role_changes_by_actor(caller, target, new_role, has_owner, allowed):
 ])
 def test_role_picker_offers_only_grantable_tiers(caller, expected):
     assert assignable_roles(ACTORS[caller], ACTORS["member"]) == expected
+
+
+# --- JSON body parsing & exception redaction contracts ----------------------
+
+
+@pytest.mark.parametrize("raw_json", ["[]", '"hello"', "123", "true"])
+async def test_parse_body_rejects_non_object_json_without_type_leak(probe, raw_json):
+    _, response = await probe.app.asgi_client.post(
+        "/api/v1/probe/body",
+        content=raw_json,
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert response.json == {"error": "JSON object required"}
+
+
+async def test_parse_body_rejects_malformed_json_payload(probe):
+    _, response = await probe.app.asgi_client.post(
+        "/api/v1/probe/body",
+        content="{not-json",
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert response.json == {"error": "Invalid JSON payload"}
+
+
+async def test_parse_body_redacts_pydantic_details(probe):
+    _, response = await probe.app.asgi_client.post(
+        "/api/v1/probe/body",
+        json={"name": "", "count": "not-an-int"},
+        headers={"x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert response.json == {"error": "Invalid request"}
+    lowered = response.text.lower()
+    for leaked in ("pydantic", "validation error", "type=", "input_value", "string_too_short"):
+        assert leaked not in lowered
+
+
+async def test_parse_body_treats_null_json_as_empty_object(probe):
+    _, response = await probe.app.asgi_client.post(
+        "/api/v1/probe/body-optional",
+        content="null",
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert response.status == 200
+    assert response.json == {"label": "default"}
+
+
+async def test_notifications_subscribe_guards_shapes_and_redacts_oserror(probe):
+    _, non_dict = await probe.app.asgi_client.post(
+        "/api/v1/notifications/subscribe",
+        content="[]",
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert non_dict.status == 400
+    assert non_dict.json == {"error": "JSON object required"}
+
+    _, bad_keys = await probe.app.asgi_client.post(
+        "/api/v1/notifications/subscribe",
+        json={"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": "not-a-dict"},
+        headers={"x-test-as": "ada"},
+    )
+    assert bad_keys.status == 400
+    assert bad_keys.json == {"error": "endpoint, keys.p256dh, and keys.auth are required"}
+
+    with patch(
+        "neos_agent.api.notifications._validate_push_endpoint",
+        new=AsyncMock(side_effect=OSError("internal resolver errno 11001")),
+    ):
+        _, os_fail = await probe.app.asgi_client.post(
+            "/api/v1/notifications/subscribe",
+            json={
+                "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+                "keys": {"p256dh": "key", "auth": "auth"},
+            },
+            headers={"x-test-as": "ada"},
+        )
+    assert os_fail.status == 400
+    assert os_fail.json == {"error": "Unsupported browser push destination"}
+    assert "errno" not in os_fail.text.lower()
+    assert "resolver" not in os_fail.text.lower()
+
+    for bad_prefs in ("all", ["agreement_reviews"], {"unknown_flag": True}):
+        _, bad_sub_prefs = await probe.app.asgi_client.post(
+            "/api/v1/notifications/subscribe",
+            json={
+                "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+                "keys": {"p256dh": "key", "auth": "auth"},
+                "notification_types": bad_prefs,
+            },
+            headers={"x-test-as": "ada"},
+        )
+        assert bad_sub_prefs.status == 400
+
+    _, bad_unsub = await probe.app.asgi_client.request(
+        "DELETE",
+        "/api/v1/notifications/subscribe",
+        json={"endpoint": 123},
+        headers={"x-test-as": "ada"},
+    )
+    assert bad_unsub.status == 400
+    assert bad_unsub.json == {"error": "endpoint is required"}
+
+    _, bad_pref_body = await probe.app.asgi_client.put(
+        "/api/v1/notifications/preferences",
+        content="[]",
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert bad_pref_body.status == 400
+    assert bad_pref_body.json == {"error": "JSON object required"}
+
+    _, bad_pref_type = await probe.app.asgi_client.put(
+        "/api/v1/notifications/preferences",
+        json={"notification_types": "bad"},
+        headers={"x-test-as": "ada"},
+    )
+    assert bad_pref_type.status == 400
+    assert bad_pref_type.json == {"error": "notification_types object is required"}
+
+
+def test_api_handlers_never_interpolate_raw_exceptions_in_invalid_request_responses():
+    api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
+    offenders: list[str] = []
+
+    def _catches_broad_exception(exc_type: ast.expr | None) -> bool:
+        if isinstance(exc_type, ast.Name):
+            return exc_type.id in {"Exception", "BaseException"}
+        if isinstance(exc_type, ast.Tuple):
+            return any(_catches_broad_exception(elt) for elt in exc_type.elts)
+        return False
+
+    def _references_any(node: ast.AST, names: set[str]) -> bool:
+        return any(isinstance(sub, ast.Name) and sub.id in names for sub in ast.walk(node))
+
+    def _is_json_call(func: ast.expr) -> bool:
+        if isinstance(func, ast.Name):
+            return func.id in {"json", "json_response"}
+        return isinstance(func, ast.Attribute) and func.attr == "json"
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        source = py_file.read_text(encoding="utf-8")
+        if 'f"Invalid request: {' in source or "f'Invalid request: {" in source or '"Invalid request: " +' in source:
+            offenders.append(f"{py_file.name}: raw Invalid request exception interpolation")
+
+        tree = ast.parse(source, filename=py_file.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (
+                node.module == "neos_agent.api.quizzes"
+                or (node.level == 1 and node.module == "quizzes")
+            ):
+                if py_file.name != "quizzes.py" and any(alias.name == "quiz_steward_or_error" for alias in node.names):
+                    offenders.append(f"{py_file.name}: sibling import of quiz_steward_or_error from quizzes.py")
+            if isinstance(node, ast.ExceptHandler) and node.name and _catches_broad_exception(node.type):
+                tainted = {node.name}
+                for stmt in node.body:
+                    if isinstance(stmt, ast.Assign) and _references_any(stmt.value, tainted):
+                        for target in stmt.targets:
+                            if isinstance(target, ast.Name):
+                                tainted.add(target.id)
+                    for sub in ast.walk(stmt):
+                        if isinstance(sub, ast.Raise) and isinstance(sub.exc, ast.Call):
+                            if isinstance(sub.exc.func, ast.Name) and sub.exc.func.id == "ApiError":
+                                if _references_any(sub.exc, tainted):
+                                    offenders.append(f"{py_file.name}:L{sub.lineno} ApiError exposes broad {node.name}")
+                        elif isinstance(sub, ast.Return) and isinstance(sub.value, ast.Call):
+                            if _is_json_call(sub.value.func) and _references_any(sub.value, tainted):
+                                offenders.append(f"{py_file.name}:L{sub.lineno} json response exposes broad {node.name}")
+
+    assert offenders == []

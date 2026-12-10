@@ -31,9 +31,9 @@ from neos_agent.db.course_models import (
 )
 from neos_agent.db.models import Domain, Member, QuizAssignment, Team
 from neos_agent.api.errors import ApiError
-from neos_agent.api.guards import caller_in, caller_user_id
+from neos_agent.api.guards import GLOBAL_QUIZ_ADMINS_ONLY, QUIZ_STEWARDS_ONLY, caller_in, caller_user_id, quiz_steward_or_error
 from neos_agent.services.join_gates import activate_if_ready, completion_questions, quiz_attempt_complete, quiz_fingerprint, quiz_questions, same_answer_value, verify_quiz_completion
-from neos_agent.api.helpers import require_auth, require_auth_user, require_admin, get_ecosystem_ids, get_authorized_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import require_auth, require_auth_user, get_ecosystem_ids, get_authorized_ecosystem_ids, parse_pagination
 from neos_agent.api.policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -57,32 +57,6 @@ def _escape_like(value: str) -> str:
 
 
 # FX-Onboard (A2): onboarding content is the ecosystem's stewards'; see api/AGENTS.md "Onboarding" § FX-Onboard.
-QUIZ_STEWARDS_ONLY = "Only an active steward of this quiz's ecosystem can change it or read its results"
-GLOBAL_QUIZ_ADMINS_ONLY = "A quiz shared by every ecosystem is changed only by a platform admin"
-
-
-async def quiz_steward_or_error(session, request: Request, ecosystem_id: uuid.UUID | None, *, creating: bool = False) -> Member:
-    """The row that may write a quiz of `ecosystem_id` or read its results: a steward there (can_manage_onboarding),
-    or for a global quiz (no ecosystem) a platform admin; else 403.
-
-    Creating is the exception when the ecosystem has no active admin: any active member may create one.
-    Update, delete, and results stay with the steward.
-    """
-    if ecosystem_id is None:
-        administrator, error = await require_admin(request)
-        if error is not None:
-            raise ApiError(403, GLOBAL_QUIZ_ADMINS_ONLY)
-        return administrator
-    caller = await caller_in(session, request, ecosystem_id)
-    if creating and caller is not None and caller.current_status == "active":
-        from neos_agent.services.ecosystem_admins import has_active_admin
-        if not await has_active_admin(session, ecosystem_id):
-            return caller
-    if not can_manage_onboarding(caller, ecosystem_id):
-        raise ApiError(403, QUIZ_STEWARDS_ONLY)
-    return caller
-
-
 async def _stewarded_quiz(session, request: Request, quiz_id: str, *, for_update: bool = False) -> Quiz:
     """A quiz by id that the caller stewards (quiz_steward_or_error): 400 bad id, 404 missing, 403 not theirs."""
     try:

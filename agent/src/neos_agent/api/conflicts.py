@@ -27,6 +27,7 @@ from neos_agent.api.helpers import (
     build_search_filter,
     get_authorized_ecosystem_ids,
     get_ecosystem_ids,
+    parse_body,
     parse_pagination,
     serialize_shared_ecosystem_ids,
 )
@@ -330,10 +331,7 @@ async def get_conflict(request: Request, conflict_id: uuid.UUID):
 @authenticated
 async def create_conflict(request: Request):
     """POST /api/v1/conflicts -- report a case; the reporter is the signed-in member, never a body field."""
-    try:
-        create_req = ConflictCreateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, ConflictCreateRequest)
 
     async with request.app.ctx.db() as session:
         reporter = await caller_in(session, request, create_req.ecosystem_id)
@@ -412,10 +410,7 @@ async def apply_case_update(session, case: ConflictCase, caller: Member | None, 
 @authenticated
 async def update_conflict(request: Request, conflict_id: uuid.UUID):
     """PUT /api/v1/conflicts/:id -- triage and move a case (steward or facilitator); the reporter may correct text or withdraw."""
-    try:
-        update_req = ConflictUpdateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    update_req = parse_body(request, ConflictUpdateRequest)
     changes = update_req.model_dump(exclude_none=True)
 
     async with request.app.ctx.db() as session:
@@ -464,10 +459,7 @@ async def create_repair_record(session, case, caller, fields):
 @authenticated
 async def create_repair_agreement(request: Request, conflict_id: uuid.UUID):
     """POST /api/v1/conflicts/:id/repair -- record a repair agreement; 30/60/90-day check-ins default from today."""
-    try:
-        create_req = RepairCreateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, RepairCreateRequest)
 
     async with request.app.ctx.db() as session:
         case, caller = await load_visible_case(session, request, conflict_id)
@@ -509,10 +501,7 @@ async def apply_repair_update(session, case, caller, repair, fields):
 @authenticated
 async def update_repair_agreement(request: Request, conflict_id: uuid.UUID, repair_id: uuid.UUID):
     """PUT /api/v1/conflicts/:id/repair/:repair_id -- record check-in notes; fulfilling needs the parties' confirmation."""
-    try:
-        update_req = RepairUpdateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    update_req = parse_body(request, RepairUpdateRequest)
 
     async with request.app.ctx.db() as session:
         case, caller = await load_visible_case(session, request, conflict_id)

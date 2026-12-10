@@ -35,7 +35,7 @@ from neos_agent.db.models import (
 )
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import apply_ecosystem_name_filter, build_search_filter, get_ecosystem_ids, parse_pagination, serialize_shared_ecosystem_ids
+from neos_agent.api.helpers import apply_ecosystem_name_filter, build_search_filter, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, validate_body
 from neos_agent.api.policy import (
     can_manage_proposal,
     can_participate,
@@ -650,11 +650,8 @@ async def create_proposal(request: Request):
     Accepts JSON: ProposalCreateRequest
     Returns JSON: ProposalDetail with 201 status.
     """
-    body = request.json or {}
-    try:
-        create_req = ProposalCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    body = parse_json_object(request)
+    create_req = validate_body(body, ProposalCreateRequest)
 
     proposal_id_str = f"PROP-{uuid.uuid4().hex[:8].upper()}"
 
@@ -729,11 +726,8 @@ async def update_proposal(request: Request, proposal_id: uuid.UUID):
     Accepts JSON: ProposalUpdateRequest
     Returns JSON: ProposalDetail
     """
-    body = request.json or {}
-    try:
-        update_req = ProposalUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    body = parse_json_object(request)
+    update_req = validate_body(body, ProposalUpdateRequest)
 
     async with request.app.ctx.db() as session:
         proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
@@ -803,13 +797,10 @@ async def transition_status(request: Request, proposal_id: uuid.UUID):
     Moves and gates: services/act_gates.py PROPOSAL_LIFECYCLE (non-terminal statuses may move to withdrawn).
     Returns JSON: ProposalDetail plus auto_transitions (and decision_record_id when minted).
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     if not body.get("status"):
         raise ApiError(400, "\"status\" field is required")
-    try:
-        move_req = StatusTransitionRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    move_req = validate_body(body, StatusTransitionRequest)
     new_status = move_req.status
 
     async with request.app.ctx.db() as session:
@@ -857,11 +848,7 @@ async def submit_advice(request: Request, proposal_id: uuid.UUID):
     Accepts JSON: AdviceEntryCreateRequest
     Returns JSON: AdviceLogSchema plus gates and auto_transitions, 201.
     """
-    body = request.json or {}
-    try:
-        create_req = AdviceEntryCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    create_req = parse_body(request, AdviceEntryCreateRequest)
     advice_text = (create_req.content or "").strip()
     if not advice_text:
         # A blank entry would still count toward the advice gate and could
@@ -962,11 +949,7 @@ async def submit_consent(request: Request, proposal_id: uuid.UUID):
     Accepts JSON: ConsentPositionRequest
     Returns JSON: ConsentRecordSchema plus gates and auto_transitions, 201.
     """
-    body = request.json or {}
-    try:
-        create_req = ConsentPositionRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    create_req = parse_body(request, ConsentPositionRequest)
 
     async with request.app.ctx.db() as session:
         proposal = await _get_visible_proposal_or_404(session, request, proposal_id)
@@ -1031,11 +1014,7 @@ async def submit_test_report(request: Request, proposal_id: uuid.UUID):
     Accepts JSON: TestReportCreateRequest
     Returns JSON: TestReportSchema plus gates, auto_transitions (and decision_record_id when minted), 201.
     """
-    body = request.json or {}
-    try:
-        create_req = TestReportCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    create_req = parse_body(request, TestReportCreateRequest)
 
     async with request.app.ctx.db() as session:
         proposal = await _get_visible_proposal_or_404(session, request, proposal_id)

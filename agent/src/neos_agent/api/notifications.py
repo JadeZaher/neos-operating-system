@@ -21,7 +21,7 @@ from sqlalchemy import select, delete
 from neos_agent.db.models import PushSubscription
 from neos_agent.services.engagement_providers import validate_push_destination
 
-from .helpers import require_auth
+from .helpers import parse_json_object, require_auth
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,24 @@ async def _validate_push_endpoint(
 # ---------------------------------------------------------------------------
 
 
+_ALLOWED_NOTIFICATION_KEYS = frozenset({
+    "agreement_reviews",
+    "consent_rounds",
+    "proposal_deadlines",
+    "conflict_updates",
+})
+
+
+def _validate_notification_types(notification_types: object) -> object | None:
+    """Return a 400 JSON response if `notification_types` is not a valid preference dict."""
+    if not isinstance(notification_types, dict):
+        return json({"error": "notification_types object is required"}, status=400)
+    invalid = set(notification_types.keys()) - _ALLOWED_NOTIFICATION_KEYS
+    if invalid:
+        return json({"error": f"Unknown notification type(s): {sorted(invalid)}"}, status=400)
+    return None
+
+
 @notifications_api_bp.post("/subscribe")
 async def subscribe(request: Request):
     """Store or update a Web Push subscription for the authenticated member."""
@@ -91,9 +109,10 @@ async def subscribe(request: Request):
     if err:
         return err
 
-    body = request.json or {}
+    body = parse_json_object(request)
     endpoint = body.get("endpoint")
-    keys = body.get("keys") or {}
+    raw_keys = body.get("keys")
+    keys = raw_keys if isinstance(raw_keys, dict) else {}
     p256dh = keys.get("p256dh")
     auth = keys.get("auth")
     notification_types = body.get("notification_types")
@@ -101,10 +120,18 @@ async def subscribe(request: Request):
     if not endpoint or not p256dh or not auth:
         return json({"error": "endpoint, keys.p256dh, and keys.auth are required"}, status=400)
 
+    if notification_types is not None:
+        pref_err = _validate_notification_types(notification_types)
+        if pref_err is not None:
+            return pref_err
+
     try:
         await _validate_push_endpoint(endpoint, p256dh, auth)
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
         return json({"error": str(exc)}, status=400)
+    except OSError:
+        logger.warning("Browser push destination lookup failed")
+        return json({"error": "Unsupported browser push destination"}, status=400)
 
     async with request.app.ctx.db() as session:
         # Check for existing subscription with same member + endpoint
@@ -144,10 +171,10 @@ async def unsubscribe(request: Request):
     if err:
         return err
 
-    body = request.json or {}
+    body = parse_json_object(request)
     endpoint = body.get("endpoint")
 
-    if not endpoint:
+    if not isinstance(endpoint, str) or not endpoint.strip():
         return json({"error": "endpoint is required"}, status=400)
 
     async with request.app.ctx.db() as session:
@@ -186,7 +213,7 @@ async def get_preferences(request: Request):
     # Merge preferences across all subscriptions (all should be in sync)
     merged: dict = {}
     for sub in subs:
-        if sub.notification_types:
+        if isinstance(sub.notification_types, dict):
             merged.update(sub.notification_types)
 
     return json({"notification_types": merged})
@@ -199,17 +226,12 @@ async def update_preferences(request: Request):
     if err:
         return err
 
-    body = request.json or {}
+    body = parse_json_object(request)
     notification_types = body.get("notification_types")
 
-    if notification_types is None:
-        return json({"error": "notification_types is required"}, status=400)
-
-    # Validate expected keys
-    allowed_keys = {"agreement_reviews", "consent_rounds", "proposal_deadlines", "conflict_updates"}
-    invalid = set(notification_types.keys()) - allowed_keys
-    if invalid:
-        return json({"error": f"Unknown notification type(s): {sorted(invalid)}"}, status=400)
+    pref_err = _validate_notification_types(notification_types)
+    if pref_err is not None:
+        return pref_err
 
     async with request.app.ctx.db() as session:
         result = await session.execute(

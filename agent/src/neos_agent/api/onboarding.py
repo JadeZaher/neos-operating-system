@@ -34,7 +34,7 @@ from neos_agent.api.policy import can_manage_onboarding, can_read_onboarding_rec
 from neos_agent.services import dates
 from neos_agent.services.agreement_consent import missing_agreement_consents, required_agreements_for_scope
 from neos_agent.services.member_lifecycle import agreement_brief
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, parse_pagination
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.onboarding import CeremonyState, OnboardingListItem, SectionConsentRequest
 
@@ -258,11 +258,7 @@ async def submit_section_consent(request: Request, member_id: uuid.UUID):
     Updates section_consents JSON and recalculates completion_percentage
     (6 sections total).
     """
-    body = request.json or {}
-    try:
-        req = SectionConsentRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from None
+    req = parse_body(request, SectionConsentRequest)
 
     if req.section not in _CONSENT_SECTIONS:
         raise ApiError(400, f"Invalid section: '{req.section}'", {"valid_sections": _CONSENT_SECTIONS})

@@ -16,7 +16,7 @@ from sanic.request import Request
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_user_id
-from neos_agent.api.helpers import get_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
 from neos_agent.api.schemas.messaging import CreateConversationRequest
 from neos_agent.services import member_messaging as messaging
 
@@ -48,10 +48,7 @@ async def get_conversation(request: Request, conversation_id: uuid.UUID):
 @messaging_api_bp.post("/conversations")
 @authenticated
 async def create_conversation(request: Request):
-    try:
-        create_req = CreateConversationRequest(**(request.json or {}))
-    except Exception as exc:
-        raise ApiError(400, f"Invalid request: {exc}") from exc
+    create_req = parse_body(request, CreateConversationRequest)
     eco_ids = get_ecosystem_ids(request)
     async with request.app.ctx.db() as session:
         prepared = await messaging.prepare_thread(session, caller_user_id(request), eco_ids[0] if eco_ids else None,

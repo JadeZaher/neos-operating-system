@@ -19,7 +19,7 @@ from sanic.request import Request
 from sqlalchemy import select
 
 from neos_agent.db.models import CtcHandoff, Member
-from neos_agent.api.helpers import require_admin
+from neos_agent.api.helpers import parse_body, require_admin
 from neos_agent.api.schemas.ctc_handoff import CtcHandoffItem, CtcHandoffSetRequest
 
 logger = logging.getLogger(__name__)
@@ -76,11 +76,7 @@ async def set_ctc_handoff(request: Request, member_id: uuid.UUID):
     if err:
         return err
 
-    body = request.json or {}
-    try:
-        set_req = CtcHandoffSetRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    set_req = parse_body(request, CtcHandoffSetRequest)
 
     async with request.app.ctx.db() as session:
         target_member = await session.get(Member, member_id)

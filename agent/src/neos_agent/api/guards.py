@@ -10,7 +10,8 @@ from sanic.response import HTTPResponse
 from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, require_auth
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, require_admin, require_auth
+from neos_agent.api.policy import can_manage_onboarding
 from neos_agent.db.models import Ecosystem, Member
 
 HandlerArguments = ParamSpec("HandlerArguments")
@@ -109,3 +110,29 @@ async def default_member(
     return await session.scalar(
         select(Member).where(Member.user_id == user_id).order_by(*oldest_first).limit(1)
     )
+
+
+QUIZ_STEWARDS_ONLY = "Only an active steward of this quiz's ecosystem can change it or read its results"
+GLOBAL_QUIZ_ADMINS_ONLY = "A quiz shared by every ecosystem is changed only by a platform admin"
+
+
+async def quiz_steward_or_error(session, request: Request, ecosystem_id: uuid.UUID | None, *, creating: bool = False) -> Member:
+    """The row that may write a quiz of `ecosystem_id` or read its results: a steward there (can_manage_onboarding),
+    or for a global quiz (no ecosystem) a platform admin; else 403.
+
+    Creating is the exception when the ecosystem has no active admin: any active member may create one.
+    Update, delete, and results stay with the steward.
+    """
+    if ecosystem_id is None:
+        administrator, error = await require_admin(request)
+        if error is not None:
+            raise ApiError(403, GLOBAL_QUIZ_ADMINS_ONLY)
+        return administrator
+    caller = await caller_in(session, request, ecosystem_id)
+    if creating and caller is not None and caller.current_status == "active":
+        from neos_agent.services.ecosystem_admins import has_active_admin
+        if not await has_active_admin(session, ecosystem_id):
+            return caller
+    if not can_manage_onboarding(caller, ecosystem_id):
+        raise ApiError(403, QUIZ_STEWARDS_ONLY)
+    return caller

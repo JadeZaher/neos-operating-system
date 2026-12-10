@@ -24,7 +24,7 @@ from neos_agent.api import policy
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import require_auth, get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_filter, apply_ecosystem_name_filter, build_search_filter, parse_pagination
+from neos_agent.api.helpers import require_auth, get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_filter, apply_ecosystem_name_filter, build_search_filter, parse_body, parse_pagination
 from neos_agent.api.schemas.safeguards import AuditCreateRequest, AuditDetail, AuditListItem, AuditUpdateRequest, HealthSummary
 from neos_agent.api.schemas.safeguards import AuditAbandonRequest, AuditRespondRequest  # FX-Maint
 from neos_agent.services import dates, health
@@ -411,10 +411,7 @@ async def request_audit(request: Request):
     Accepts AuditCreateRequest (scope, period and any indicators already known).
     The draft stays out of the health score until its auditor publishes it.
     """
-    try:
-        create_req = AuditCreateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, AuditCreateRequest)
 
     async with request.app.ctx.db() as session:
         auditor = await caller_in(session, request, create_req.ecosystem_id)
@@ -443,10 +440,7 @@ async def request_audit(request: Request):
 @authenticated
 async def update_audit(request: Request, audit_id: uuid.UUID):
     """PUT /api/v1/safeguards/audits/:id -- edit a draft (its auditor only)."""
-    try:
-        update_req = AuditUpdateRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    update_req = parse_body(request, AuditUpdateRequest)
 
     async with request.app.ctx.db() as session:
         audit, caller = await _audit_to_edit(session, request, audit_id)
@@ -644,10 +638,7 @@ async def record_audit_response(session, audit: GovernanceHealthAudit, caller: M
 @authenticated
 async def abandon_audit(request: Request, audit_id: uuid.UUID):
     """POST /api/v1/safeguards/audits/:id/abandon {reason} -- a draft its auditor or a steward abandons, recorded."""
-    try:
-        body = AuditAbandonRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    body = parse_body(request, AuditAbandonRequest)
     async with request.app.ctx.db() as session:
         audit = await get_scoped_or_404(session, request, GovernanceHealthAudit, audit_id, label="Audit")
         caller = await caller_in(session, request, audit.ecosystem_id)
@@ -661,10 +652,7 @@ async def abandon_audit(request: Request, audit_id: uuid.UUID):
 @authenticated
 async def respond_to_audit(request: Request, audit_id: uuid.UUID):
     """POST /api/v1/safeguards/audits/:id/respond {note, proposal_id?} -- the stewards' recorded response."""
-    try:
-        body = AuditRespondRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    body = parse_body(request, AuditRespondRequest)
     async with request.app.ctx.db() as session:
         audit = await get_scoped_or_404(session, request, GovernanceHealthAudit, audit_id, label="Audit")
         caller = await caller_in(session, request, audit.ecosystem_id)

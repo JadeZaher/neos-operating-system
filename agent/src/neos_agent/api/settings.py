@@ -16,7 +16,7 @@ from sanic.request import Request
 from sqlalchemy import select
 
 from neos_agent.db.models import AppSetting
-from neos_agent.api.helpers import PLATFORM_HOME_SETTING_KEY, require_auth, require_admin
+from neos_agent.api.helpers import PLATFORM_HOME_SETTING_KEY, parse_body, require_auth, require_admin
 from neos_agent.api.schemas.settings import AppSettingPutRequest
 
 logger = logging.getLogger(__name__)
@@ -69,11 +69,7 @@ async def put_setting(request: Request):
     if err:
         return err
 
-    body = request.json or {}
-    try:
-        put_req = AppSettingPutRequest(**body)
-    except Exception as e:
-        return json({"error": f"Invalid request: {e}"}, status=400)
+    put_req = parse_body(request, AppSettingPutRequest)
     from neos_agent.services.node_admin_catalog import SETTING_KEYS
     if put_req.key not in SETTING_KEYS:
         return json({"error": PLATFORM_HOME_NOT_SETTABLE}, status=400)

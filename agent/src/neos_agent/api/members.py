@@ -37,7 +37,7 @@ from neos_agent.db.course_models import (
 )
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import require_admin, get_ecosystem_ids, apply_ecosystem_name_filter, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter
+from neos_agent.api.helpers import require_admin, get_ecosystem_ids, apply_ecosystem_name_filter, parse_body, parse_pagination, serialize_shared_ecosystem_ids, build_search_filter
 from neos_agent.api.policy import (
     MEMBER_PROFILES,
     assignable_roles,
@@ -483,11 +483,7 @@ async def create_member(request: Request):
     """
     auth_member = request.ctx.member
 
-    body = request.json or {}
-    try:
-        create_req = MemberCreateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    create_req = parse_body(request, MemberCreateRequest)
 
     if create_req.ecosystem_id not in get_ecosystem_ids(request):
         raise ApiError(403, "Access denied: ecosystem not in scope")
@@ -528,11 +524,7 @@ async def update_member(request: Request, member_id: uuid.UUID):
     actions on other members live on dedicated endpoints (PUT /members/:id/role,
     POST /members/:id/status) — never through profile edits.
     """
-    body = request.json or {}
-    try:
-        update_req = MemberUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    update_req = parse_body(request, MemberUpdateRequest)
 
     async with request.app.ctx.db() as session:
         m = await get_scoped_or_404(
@@ -583,11 +575,7 @@ async def update_member_role(request: Request, member_id: uuid.UUID):
     you may step yourself down; the founder bootstraps while the ecosystem has no owner.
     Every change is recorded as a MemberStatusTransition (trigger "role_grant", the granter's member id).
     """
-    body = request.json or {}
-    try:
-        role_req = RoleUpdateRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    role_req = parse_body(request, RoleUpdateRequest)
 
     user = getattr(request.ctx, "user", None)
 
@@ -623,10 +611,7 @@ async def grant_member_profile(request: Request, member_id: uuid.UUID):
     caller_in for the member's ecosystem (whoever may make the member an admin there; never yourself).
     Recorded like a role grant (trigger "profile_grant"); a no-op writes nothing.
     """
-    try:
-        grant_req = ProfileGrantRequest(**(request.json or {}))
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    grant_req = parse_body(request, ProfileGrantRequest)
 
     async with request.app.ctx.db() as session:
         m = await get_scoped_or_404(
@@ -653,11 +638,7 @@ async def member_status_transition(request: Request, member_id: uuid.UUID):
     active steward who outranks the member (never yourself); 400 with `allowed` off the table (exiting: the
     exit flow); 409 CONSENT_REQUIRED confirming a newcomer with agreements left. Recorded with the actor.
     """
-    body = request.json or {}
-    try:
-        req = StatusTransitionRequest(**body)
-    except Exception as e:
-        raise ApiError(400, f"Invalid request: {e}") from e
+    req = parse_body(request, StatusTransitionRequest)
 
     async with request.app.ctx.db() as session:
         m = await get_scoped_or_404(
