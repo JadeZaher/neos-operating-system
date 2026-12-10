@@ -614,6 +614,27 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                 await session.commit()
         return response
 
+    @app.middleware("response")
+    async def add_security_headers(request, response):
+        """Attach baseline HTTP security headers across API, error, and auth responses."""
+        if response is None or not hasattr(response, "headers"):
+            return response
+
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+
+        forwarded_proto = (
+            request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        )
+        if getattr(request, "scheme", "") == "https" or forwarded_proto == "https":
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+
+        return response
+
     # Root redirect
     @app.get("/")
     async def root(request: Request):
