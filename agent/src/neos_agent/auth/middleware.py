@@ -36,9 +36,17 @@ PUBLIC_EXACT = frozenset({
     "/",
 })
 
+PWA_STATIC_PATHS = frozenset({
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/pwa-icon.svg",
+})
+
 
 def is_public_route(path: str, method: str = "GET") -> bool:
     """Check if a request path is publicly accessible."""
+    if method in {"GET", "HEAD"} and path in PWA_STATIC_PATHS:
+        return True
     if method == "GET" and (path == "/api/v1/communities" or re.fullmatch(r"/api/v1/communities/[0-9a-fA-F-]{36}", path)):
         return True
     if method in {"GET", "POST"} and path == "/api/v1/engagement/unsubscribe":

@@ -23,6 +23,7 @@ from neos_agent.views.safeguards import safeguards_bp
 from neos_agent.views.emergency import emergency_bp
 from neos_agent.views.exit import exit_bp
 from neos_agent.views.onboarding import onboarding_bp
+from neos_agent.views.pwa import pwa_bp
 
 
 def register_views(app: "Sanic") -> None:
@@ -42,3 +43,4 @@ def register_views(app: "Sanic") -> None:
     app.blueprint(emergency_bp)
     app.blueprint(exit_bp)
     app.blueprint(onboarding_bp)
+    app.blueprint(pwa_bp)

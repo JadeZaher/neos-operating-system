@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import json as _json
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -400,6 +401,22 @@ async def _resolve_authenticated_user(session, request: Request, settings) -> Us
 # Provider helpers
 # ---------------------------------------------------------------------------
 
+_OAUTH_ERROR_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def _safe_oauth_error_code(resp: httpx.Response) -> str:
+    """Extract only a bounded OAuth error code identifier; never log raw body text."""
+    try:
+        payload = resp.json()
+    except Exception:
+        return "unknown"
+    if isinstance(payload, dict):
+        code = payload.get("error")
+        if isinstance(code, str) and _OAUTH_ERROR_CODE_RE.fullmatch(code):
+            return code
+    return "unknown"
+
+
 async def _exchange_google_code(
     code: str,
     settings,
@@ -418,13 +435,17 @@ async def _exchange_google_code(
     if code_verifier:
         token_data["code_verifier"] = code_verifier
 
-    async with httpx.AsyncClient() as http:
+    async with httpx.AsyncClient(timeout=15) as http:
         token_resp = await http.post(
             "https://oauth2.googleapis.com/token",
             data=token_data,
         )
         if token_resp.status_code != 200:
-            logger.error("Google token exchange failed: %s", token_resp.text)
+            logger.error(
+                "Google token exchange failed: status=%s error=%s",
+                token_resp.status_code,
+                _safe_oauth_error_code(token_resp),
+            )
             return None
         tokens = token_resp.json()
 
@@ -455,14 +476,18 @@ async def _exchange_linkedin_code(
     if code_verifier:
         token_data["code_verifier"] = code_verifier
 
-    async with httpx.AsyncClient() as http:
+    async with httpx.AsyncClient(timeout=15) as http:
         token_resp = await http.post(
             "https://www.linkedin.com/oauth/v2/accessToken",
             data=token_data,
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         if token_resp.status_code != 200:
-            logger.error("LinkedIn token exchange failed: %s", token_resp.text)
+            logger.error(
+                "LinkedIn token exchange failed: status=%s error=%s",
+                token_resp.status_code,
+                _safe_oauth_error_code(token_resp),
+            )
             return None
         tokens = token_resp.json()
 
@@ -567,7 +592,11 @@ async def _exchange_azoa_code(
     try:
         token_resp = await http.post(endpoints["token_url"], data=token_data)
         if token_resp.status_code != 200:
-            logger.error("AZOA token exchange failed: %s", token_resp.text)
+            logger.error(
+                "AZOA token exchange failed: status=%s error=%s",
+                token_resp.status_code,
+                _safe_oauth_error_code(token_resp),
+            )
             return None
         tokens = token_resp.json()
         id_token = tokens.get("id_token")

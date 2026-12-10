@@ -415,7 +415,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     # Auth middleware — protect all non-public routes
     @app.on_request
     async def auth_middleware(request: Request):
-        from neos_agent.auth.middleware import is_public_route, verify_csrf_request, verify_session_cookie
+        from neos_agent.auth.middleware import PWA_STATIC_PATHS, is_public_route, verify_csrf_request, verify_session_cookie
         from neos_agent.db.models import AuthSession, Ecosystem, Member as MemberModel, User as UserModel
         from neos_agent.auth.ecosystem_scope import EcosystemScope
 
@@ -524,6 +524,9 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
         csrf_error = verify_csrf_request(request, settings)
         if csrf_error is not None:
             return json_response({"error": csrf_error, "code": "CSRF_ORIGIN_DENIED"}, status=403)
+
+        if request.method in {"GET", "HEAD"} and request.path in PWA_STATIC_PATHS:
+            return None
 
         if is_public_route(request.path, request.method):
             user = await _try_resolve_user()
