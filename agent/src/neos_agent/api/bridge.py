@@ -428,6 +428,10 @@ async def claim_bridge_onboarding(request: Request):
         raise ApiError(401, "Authentication required.")
     body = parse_json_object(request)
     raw_token = str_field(body, "token")
+    key_did = str_field(body, "key_did") or None
+    key_proof_signature = str_field(body, "key_proof_signature") or None
+    pin = str_field(body, "pin") or None
+    display_name = str_field(body, "display_name") or None
     async with request.app.ctx.db() as session:
         user = await session.get(User, uid)
         if user is None or user.disabled_at is not None:
@@ -436,10 +440,10 @@ async def claim_bridge_onboarding(request: Request):
             session,
             user=user,
             raw_token=raw_token,
-            key_did=body.get("key_did"),
-            key_proof_signature=body.get("key_proof_signature"),
-            pin=body.get("pin"),
-            display_name=body.get("display_name"),
+            key_did=key_did,
+            key_proof_signature=key_proof_signature,
+            pin=pin,
+            display_name=display_name,
         )
         await session.commit()
     return json(result)

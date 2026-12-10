@@ -55,6 +55,15 @@ def _set_session_cookie(response, request: Request, session_id: uuid.UUID) -> No
     )
 
 
+def _optional_bool_field(body: dict, key: str) -> bool | None:
+    val = body.get(key)
+    if val is None:
+        return None
+    if not isinstance(val, bool):
+        raise ApiError(400, f"'{key}' must be a boolean")
+    return val
+
+
 def _parse_optional_uuid(raw, field_name: str) -> uuid.UUID | None:
     if raw in (None, ""):
         return None
@@ -69,15 +78,19 @@ async def guest_touch(request: Request):
     """POST /api/v1/journey-device/touch -- Zero-account Tier -1 micro-action."""
     body = parse_json_object(request)
     ecosystem_id = _parse_optional_uuid(body.get("ecosystem_id"), "ecosystem_id")
+    pubkey_did = str_field(body, "pubkey_did")
+    action_kind = str_field(body, "action_kind")
+    target_id = str_field(body, "target_id")
+    signature_hex = str_field(body, "signature")
 
     async with request.app.ctx.db() as session:
         journey = await record_guest_touch(
             session,
-            pubkey_did=body.get("pubkey_did", ""),
-            action_kind=body.get("action_kind", ""),
-            target_id=body.get("target_id", ""),
+            pubkey_did=pubkey_did,
+            action_kind=action_kind,
+            target_id=target_id,
             timestamp=body.get("timestamp"),
-            signature_hex=body.get("signature", ""),
+            signature_hex=signature_hex,
             ecosystem_id=ecosystem_id,
             metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
         )
@@ -108,16 +121,22 @@ async def claim_journey(request: Request):
     """POST /api/v1/journey-device/claim -- Promote a Tier -1 DeviceGuestJourney into a Tier 0 User + UserDeviceKey."""
     body = parse_json_object(request)
     settings = request.app.ctx.settings
+    pubkey_did = str_field(body, "pubkey_did") or str_field(body, "did")
+    challenge_hex = str_field(body, "challenge")
+    signature_hex = str_field(body, "signature")
+    display_name = str_field(body, "display_name")
+    label = str_field(body, "label") or "Primary device"
+    is_non_extractable = _optional_bool_field(body, "is_non_extractable")
 
     async with request.app.ctx.db() as session:
         user, device_key, journey = await claim_device_journey(
             session,
-            pubkey_did=body.get("pubkey_did") or body.get("did") or "",
-            challenge_hex=body.get("challenge", ""),
-            signature_hex=body.get("signature", ""),
-            display_name=body.get("display_name", ""),
-            label=body.get("label", "Primary device"),
-            is_non_extractable=body.get("is_non_extractable"),
+            pubkey_did=pubkey_did,
+            challenge_hex=challenge_hex,
+            signature_hex=signature_hex,
+            display_name=display_name,
+            label=label,
+            is_non_extractable=is_non_extractable,
         )
         auth_session = AuthSession(
             id=uuid.uuid4(),
@@ -150,13 +169,16 @@ async def device_key_login(request: Request):
     """POST /api/v1/journey-device/login -- Mint a standard neos_session from any active non-revoked UserDeviceKey."""
     body = parse_json_object(request)
     settings = request.app.ctx.settings
+    did = str_field(body, "did") or str_field(body, "pubkey_did")
+    challenge_hex = str_field(body, "challenge")
+    signature_hex = str_field(body, "signature")
 
     async with request.app.ctx.db() as session:
         user, device_key, auth_session = await authenticate_device_key_login(
             session,
-            did=body.get("did") or body.get("pubkey_did") or "",
-            challenge_hex=body.get("challenge", ""),
-            signature_hex=body.get("signature", ""),
+            did=did,
+            challenge_hex=challenge_hex,
+            signature_hex=signature_hex,
             session_max_age_hours=settings.SESSION_MAX_AGE_HOURS,
             user_agent=request.headers.get("user-agent"),
             ip_address=request.remote_addr,
@@ -203,17 +225,23 @@ async def add_device_key(request: Request):
     if unauth is not None:
         return unauth
     body = parse_json_object(request)
+    new_key_did = str_field(body, "new_key_did")
+    prev_key_did = str_field(body, "prev_key_did")
+    linkage_signature_hex = str_field(body, "linkage_signature")
+    new_key_proof_signature_hex = str_field(body, "new_key_proof_signature") or None
+    label = str_field(body, "label") or "Backup device"
+    is_non_extractable = _optional_bool_field(body, "is_non_extractable")
 
     async with request.app.ctx.db() as session:
         device_key = await add_linked_device_key(
             session,
             user=user,
-            new_key_did=body.get("new_key_did", ""),
-            prev_key_did=body.get("prev_key_did", ""),
-            linkage_signature_hex=body.get("linkage_signature", ""),
-            new_key_proof_signature_hex=body.get("new_key_proof_signature"),
-            label=body.get("label", "Backup device"),
-            is_non_extractable=body.get("is_non_extractable"),
+            new_key_did=new_key_did,
+            prev_key_did=prev_key_did,
+            linkage_signature_hex=linkage_signature_hex,
+            new_key_proof_signature_hex=new_key_proof_signature_hex,
+            label=label,
+            is_non_extractable=is_non_extractable,
         )
         await session.commit()
         payload = serialize_device_key(device_key)

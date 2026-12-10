@@ -29,8 +29,12 @@ from sqlalchemy.orm import Session
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
 from neos_agent.api.agent_tokens import agent_tokens_api_bp
 from neos_agent.api.auth import auth_api_bp
+from neos_agent.api.bridge import bridge_api_bp
 from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
+from neos_agent.api.device_journey import device_journey_api_bp
+from neos_agent.api.discover import discover_api_bp
 from neos_agent.api.domains import domains_api_bp
+from neos_agent.api.emergency import emergency_api_bp
 from neos_agent.api.errors import ApiError, get_scoped_or_404, register_api_errors
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
 from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
@@ -222,6 +226,10 @@ def _probe_app(session_factory) -> Sanic:
     app.blueprint(agent_tokens_api_bp)
     app.blueprint(my_decisions_api_bp)
     app.blueprint(rooms_api_bp)
+    app.blueprint(bridge_api_bp)
+    app.blueprint(device_journey_api_bp)
+    app.blueprint(discover_api_bp)
+    app.blueprint(emergency_api_bp)
     return app
 
 
@@ -843,6 +851,20 @@ def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
     ("/api/v1/agent-tokens", {"label": {"bad": 1}}),
     ("/api/v1/agent-tokens", {"expires_in_days": True}),
     ("/api/v1/rooms/pair", {"pair_code": 12345}),
+    ("/api/v1/journey-device/touch", {"pubkey_did": 123, "action_kind": "thumbs_up", "target_id": "t1", "timestamp": 1700000000, "signature": "aa"}),
+    ("/api/v1/journey-device/touch", {"pubkey_did": "did:key:z1", "action_kind": ["bad"], "target_id": "t1", "timestamp": 1700000000, "signature": "aa"}),
+    ("/api/v1/journey-device/claim", {"pubkey_did": 123, "challenge": "aa", "signature": "bb"}),
+    ("/api/v1/journey-device/claim", {"pubkey_did": "did:key:z1", "challenge": "aa", "signature": "bb", "is_non_extractable": "yes"}),
+    ("/api/v1/journey-device/login", {"did": ["bad"], "challenge": "aa", "signature": "bb"}),
+    ("/api/v1/journey-device/keys", {"new_key_did": 123, "prev_key_did": "did:key:z1", "linkage_signature": "aa"}),
+    ("/api/v1/rooms/pair", {"pair_code": "ABCD", "bridge_room_id": 12345}),
+    ("/api/v1/bridge/onboarding/claim", {"token": "tok", "key_did": 123}),
+    ("/api/v1/bridge/onboarding/claim", {"token": "tok", "pin": ["1234"]}),
+    ("/api/v1/emergency/declare", {"ecosystem_id": str(OASIS), "reason": ["bad"]}),
+    (f"/api/v1/emergency/{uuid.uuid4()}/review", {"outcome": ["complete"], "summary": "ok"}),
+    (f"/api/v1/emergency/{uuid.uuid4()}/review", {"outcome": "complete", "summary": 12345}),
+    (f"/api/v1/discover/shares-needs/{uuid.uuid4()}/status", {"status": ["closed"]}),
+    (f"/api/v1/discover/shares-needs/{uuid.uuid4()}/hide", {"reason": 12345}),
 ])
 async def test_api_handlers_reject_non_string_and_invalid_typed_fields_with_400(probe, path, payload):
     _, response = await probe.app.asgi_client.post(

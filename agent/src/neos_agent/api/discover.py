@@ -27,7 +27,7 @@ from neos_agent.db.models import (
 )
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_user_id
-from neos_agent.api.helpers import parse_pagination
+from neos_agent.api.helpers import parse_pagination, str_field
 from neos_agent.services import exchange
 from neos_agent.services.member_lifecycle import counts_as_member
 
@@ -366,8 +366,11 @@ async def update_share_need(request: Request, sn_id: str):
 async def update_share_need_status(request: Request, sn_id: str):
     """POST /api/v1/discover/shares-needs/<id>/status {status, note?, fulfilled_by_member_id?} -- the author's moves."""
     body = _body(request)
+    new_status = str_field(body, "status")
+    note = str_field(body, "note") or None
+    fulfilled_by = str_field(body, "fulfilled_by_member_id") or None
     return await _write_post(request, sn_id, lambda s, v, r: exchange.move_publication(
-        s, v, r, body.get("status"), note=body.get("note"), fulfilled_by=body.get("fulfilled_by_member_id")))
+        s, v, r, new_status, note=note, fulfilled_by=fulfilled_by))
 
 
 @discover_api_bp.post("/shares-needs/<sn_id:str>/hide")
@@ -375,7 +378,8 @@ async def update_share_need_status(request: Request, sn_id: str):
 async def hide_share_need(request: Request, sn_id: str):
     """POST /api/v1/discover/shares-needs/<id>/hide {reason} -- a steward of its ecosystem hides it, recorded."""
     body = _body(request)
-    return await _write_post(request, sn_id, lambda s, v, r: exchange.hide_publication(s, v, r, body.get("reason")))
+    reason = str_field(body, "reason")
+    return await _write_post(request, sn_id, lambda s, v, r: exchange.hide_publication(s, v, r, reason))
 
 
 @discover_api_bp.post("/shares-needs/<sn_id:str>/restore")

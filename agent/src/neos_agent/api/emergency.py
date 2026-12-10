@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_pagination, str_field
 from neos_agent.api.policy import (
     can_complete_recovery,
     can_cosign_emergency,
@@ -545,11 +545,12 @@ async def declare_emergency(request: Request):
     except ValueError:
         raise ApiError(400, "Choose the ecosystem the emergency is in.")
     days = body.get("auto_revert_days", DEFAULT_AUTHORITY_DAYS)
+    reason = str_field(body, "reason")
     now = _now_naive_utc()
     async with request.app.ctx.db() as session:
         declarer = await caller_in(session, request, ecosystem_id)
         emergency = await declare(
-            session, declarer, ecosystem_id, reason=body.get("reason") or "", days=days,
+            session, declarer, ecosystem_id, reason=reason, days=days,
             criteria_met=body.get("criteria_met"), now=now,
         )
         await session.commit()
@@ -602,9 +603,11 @@ async def resolve_emergency(request: Request, emergency_id: uuid.UUID):
 async def review_emergency(request: Request, emergency_id: uuid.UUID):
     """POST /api/v1/emergency/:id/review {outcome: scheduled|complete, summary} -- writes post_review_status."""
     body = _json_body(request)
+    outcome = str_field(body, "outcome") or None
+    summary = str_field(body, "summary")
 
     async def apply(session, caller, emergency, now):
-        record_review(caller, emergency, outcome=body.get("outcome"), summary=body.get("summary") or "", now=now)
+        record_review(caller, emergency, outcome=outcome, summary=summary, now=now)
     return json(await _transition(request, emergency_id, apply))
 
 

@@ -117,6 +117,7 @@ async def redeem_room_pair_code(request: Request):
     """POST /api/v1/rooms/pair -- Redeem a member's short-lived pairing code for a zero-PII `room_actor_ref`."""
     body = parse_json_object(request)
     pair_code = str_field(body, "pair_code")
+    bridge_room_id = str_field(body, "bridge_room_id") or None
     async with request.app.ctx.db() as session:
         try:
             link = await authenticate_bridge_link(session, request.headers.get("authorization"))
@@ -124,7 +125,7 @@ async def redeem_room_pair_code(request: Request):
                 session,
                 ecosystem_id=link.ecosystem_id,
                 pair_code=pair_code,
-                bridge_room_id=body.get("bridge_room_id"),
+                bridge_room_id=bridge_room_id,
             )
             await session.commit()
         except BridgeRefused as err:
