@@ -56,7 +56,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
 
     # Register lifecycle hooks
     @app.before_server_start
-    async def load_skills(app, loop):
+    async def load_skills(app):
         """Load skill registry at startup."""
         from neos_agent.skills.registry import SkillRegistry
 
@@ -71,12 +71,12 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
         app.ctx.skills = registry
 
     @app.before_server_start
-    async def init_db(app, loop):
+    async def init_db(app):
         """Initialize database connection, create tables, and ensure a default ecosystem exists."""
         try:
             from neos_agent.db.session import setup_db
             from neos_agent.db.models import Base
-            await setup_db(app, loop)
+            await setup_db(app, getattr(app, "loop", None))
             import neos_agent.db.course_models  # noqa: F401 — register course/quiz tables
             async with app.ctx.db_engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
@@ -117,11 +117,11 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
             logger.warning("Could not ensure default ecosystem (%s)", type(e).__name__)
 
     @app.after_server_stop
-    async def close_db(app, loop):
+    async def close_db(app):
         """Clean up database connections."""
         try:
             from neos_agent.db.session import teardown_db
-            await teardown_db(app, loop)
+            await teardown_db(app, getattr(app, "loop", None))
         except Exception as e:
             logger.warning("Error during database cleanup (%s)", type(e).__name__)
 
@@ -366,7 +366,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
 
     # Start background cron service
     @app.after_server_start
-    async def start_cron(app, loop):
+    async def start_cron(app):
         """Start the background cron loop for governance deadlines and mount /mcp lifespan."""
         import asyncio
         await _ensure_mcp_mounted(app)
@@ -378,7 +378,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
         logger.info("Cron service started")
 
     @app.before_server_stop
-    async def stop_cron(app, loop):
+    async def stop_cron(app):
         """Drain background work before the database shutdown listener runs."""
         import asyncio
         mcp_task = getattr(app.ctx, "mcp_task", None)
@@ -390,8 +390,8 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                 await mcp_task
             except asyncio.CancelledError:
                 pass
-            except Exception:
-                logger.exception("MCP lifespan stopped with an error")
+            except Exception as exc:
+                logger.warning("MCP lifespan stopped with an error (%s)", type(exc).__name__)
             app.ctx.mcp_asgi_app = None
         task = getattr(app.ctx, "engagement_task", None)
         if task:
@@ -400,8 +400,8 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                 await task
             except asyncio.CancelledError:
                 pass
-            except Exception:
-                logger.exception("Engagement worker stopped with an error")
+            except Exception as exc:
+                logger.warning("Engagement worker stopped with an error (%s)", type(exc).__name__)
         cron_task = getattr(app.ctx, "cron_task", None)
         if cron_task:
             if not cron_task.done():
@@ -595,8 +595,8 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                 request.ctx.selected_ecosystem_ids = eco_ids
                 request.ctx.authorized_ecosystem_ids = all_auth_ids
                 request.ctx.ecosystem_scope = EcosystemScope.from_ecosystems(ecosystems, eco_ids)
-        except Exception:
-            logger.exception("Auth middleware error")
+        except Exception as exc:
+            logger.warning("Auth middleware error (%s)", type(exc).__name__)
             return _unauth()
 
         return None

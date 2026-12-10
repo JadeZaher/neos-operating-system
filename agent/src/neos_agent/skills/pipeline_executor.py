@@ -8,6 +8,7 @@ and domain logic.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date, datetime
 from typing import Any, Callable
@@ -22,6 +23,8 @@ from neos_agent.skills.pipeline_schema import (
     OperationRegistry,
     get_operation_registry,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ValidationError(Exception):
@@ -140,9 +143,10 @@ class PipelineExecutor:
             }
         
         except Exception as e:
+            logger.warning("Pipeline execution failed (%s)", type(e).__name__)
             return {
                 "success": False,
-                "error": f"Pipeline execution failed: {str(e)}",
+                "error": "Pipeline execution failed",
             }
     
     async def _execute_step(self, step: PipelineStep, args: dict, step_index: int) -> Any:
@@ -165,8 +169,16 @@ class PipelineExecutor:
             try:
                 result = await handler(step_args, self.context, self.db)
                 return result
+            except (PipelineExecutionError, ValidationError):
+                raise
             except Exception as e:
-                raise PipelineExecutionError(step_index, f"Handler '{op}' failed: {str(e)}")
+                logger.warning(
+                    "Pipeline handler %s failed at step %d (%s)",
+                    op,
+                    step_index,
+                    type(e).__name__,
+                )
+                raise PipelineExecutionError(step_index, f"Handler '{op}' failed") from None
         
         # Built-in generic operations
         # These are stub implementations - domains should register their own handlers

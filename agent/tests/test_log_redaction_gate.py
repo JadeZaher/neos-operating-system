@@ -300,3 +300,192 @@ async def test_oauth_token_exchange_redacts_non_json_upstream_body(caplog):
     assert "status=502" in caplog.text
     assert "error=unknown" in caplog.text
     assert "SECRET_PROXY_TOKEN" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_bridge_link_outbox_redacts_transport_exception():
+    import uuid
+    from datetime import datetime, timezone
+    from neos_agent.services.bridge_link import drain_bridge_notice_outbox
+
+    row = SimpleNamespace(
+        bridge_link_id=uuid.uuid4(),
+        payload={"kind": "notice"},
+        attempt_count=0,
+        state="pending",
+        last_error=None,
+        due_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    link = SimpleNamespace(
+        is_active=True,
+        notice_url="https://peer.example/hook",
+        outbound_signing_secret="signing-secret",
+    )
+
+    class _FakeScalars:
+        def all(self):
+            return [row]
+
+    class _FakeExecResult:
+        def scalars(self):
+            return _FakeScalars()
+
+    class _FakeSession:
+        async def execute(self, _stmt):
+            return _FakeExecResult()
+
+        async def get(self, _model, _id):
+            return link
+
+        async def flush(self):
+            return None
+
+    async def _failing_post(_url: str, _raw: bytes, _sig: str) -> int:
+        raise RuntimeError("proxy https://user:secret@internal:8080 refused")
+
+    counts = await drain_bridge_notice_outbox(_FakeSession(), post=_failing_post)
+    assert counts["retried"] == 1
+    assert row.last_error == "Transport error (RuntimeError)"
+    assert "secret" not in (row.last_error or "")
+    assert "internal" not in (row.last_error or "")
+
+
+@pytest.mark.asyncio
+async def test_pipeline_executor_redacts_unexpected_errors_while_preserving_validation(caplog):
+    from neos_agent.skills.pipeline_executor import (
+        PipelineExecutionError,
+        PipelineExecutor,
+        ValidationError,
+    )
+    from neos_agent.skills.pipeline_schema import PipelineConfig, PipelineStep, TargetTool
+
+    config = PipelineConfig(
+        target_tool=TargetTool(
+            name="demo_tool",
+            description="demo",
+            pipeline=[PipelineStep(op="custom_step", args={})],
+        )
+    )
+
+    executor = PipelineExecutor(db=AsyncMock())
+
+    async def _boom(_args, _ctx, _db):
+        raise RuntimeError("postgresql://user:SUPER_SECRET_DB@internal:5432/neos")
+
+    executor.register_handler("custom_step", _boom)
+    with caplog.at_level(logging.WARNING, logger="neos_agent.skills.pipeline_executor"):
+        res = await executor.execute(config, {})
+
+    assert res["success"] is False
+    assert res["error"] == "Handler 'custom_step' failed"
+    assert res["step"] == 0
+    assert "SUPER_SECRET_DB" not in res["error"]
+    assert "SUPER_SECRET_DB" not in caplog.text
+
+    executor2 = PipelineExecutor(db=AsyncMock())
+
+    async def _invalid(_args, _ctx, _db):
+        raise ValidationError("email", "Invalid email format")
+
+    executor2.register_handler("custom_step", _invalid)
+    res2 = await executor2.execute(config, {})
+    assert res2 == {"success": False, "error": "Validation error: Invalid email format", "field": "email"}
+
+    executor_domain = PipelineExecutor(db=AsyncMock())
+
+    async def _domain_error(_args, _ctx, _db):
+        raise PipelineExecutionError(0, "Domain step rejected")
+
+    executor_domain.register_handler("custom_step", _domain_error)
+    res_domain = await executor_domain.execute(config, {})
+    assert res_domain == {"success": False, "error": "Domain step rejected", "step": 0}
+
+    executor3 = PipelineExecutor(db=AsyncMock())
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="neos_agent.skills.pipeline_executor"):
+        # Passing None for args exercises an unexpected TypeError inside execute() via its public seam.
+        res3 = await executor3.execute(config, None)  # type: ignore[arg-type]
+    assert res3 == {"success": False, "error": "Pipeline execution failed"}
+    assert "TypeError" in caplog.text
+    assert "NoneType" not in res3["error"]
+    assert "NoneType" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_auth_me_unauthenticated_does_not_emit_info_or_cookie_names(caplog):
+    from neos_agent.api.auth import api_me
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(ctx=SimpleNamespace(settings=SimpleNamespace(SESSION_SECRET="s"))),
+        cookies={"unrelated_sensitive_cookie": "secret-val"},
+        headers={"origin": "https://evil.example", "referer": "https://evil.example/reset?token=abc"},
+    )
+    with caplog.at_level(logging.DEBUG, logger="neos_agent.api.auth"):
+        resp = await api_me(request)
+
+    assert resp.status == 401
+    assert not [rec for rec in caplog.records if rec.levelno >= logging.INFO]
+    assert "unrelated_sensitive_cookie" not in caplog.text
+    assert "evil.example" not in caplog.text
+    assert "token=abc" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_api_logout_redacts_cleanup_exception(caplog):
+    import uuid
+    from neos_agent.api.auth import api_logout
+    from neos_agent.auth.middleware import make_session_cookie
+
+    secret = "test-logout-secret-0123456789abcdef"
+    cookie = make_session_cookie(str(uuid.uuid4()), secret)
+
+    class _FailingDbCtx:
+        async def __aenter__(self):
+            raise RuntimeError("DB_SECRET_DSN_999")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            ctx=SimpleNamespace(
+                settings=SimpleNamespace(SESSION_SECRET=secret),
+                db=lambda: _FailingDbCtx(),
+            )
+        ),
+        cookies={"neos_session": cookie},
+    )
+    with caplog.at_level(logging.WARNING, logger="neos_agent.api.auth"):
+        resp = await api_logout(request)
+
+    assert resp.status == 200
+    assert "RuntimeError" in caplog.text
+    assert "DB_SECRET_DSN_999" not in caplog.text
+
+
+def test_sanic_lifecycle_listeners_omit_deprecated_loop_arg():
+    import inspect
+    from sanic import Sanic
+    from neos_agent.config import Settings
+    from neos_agent.main import create_app
+
+    prev_test_mode = Sanic.test_mode
+    prev_registry = dict(Sanic._app_registry)
+    Sanic.test_mode = True
+    try:
+        app = create_app(Settings())
+        inspected: list[str] = []
+        for item in app._future_listeners:
+            fn = getattr(item, "listener", item)
+            params = list(inspect.signature(fn).parameters)
+            assert "loop" not in params, f"listener {fn.__name__} still accepts deprecated loop parameter"
+            inspected.append(fn.__name__)
+
+        assert len(inspected) >= 5
+        for expected in ("load_skills", "init_db", "close_db", "start_cron", "stop_cron"):
+            assert expected in inspected
+    finally:
+        Sanic._app_registry.clear()
+        Sanic._app_registry.update(prev_registry)
+        Sanic.test_mode = prev_test_mode

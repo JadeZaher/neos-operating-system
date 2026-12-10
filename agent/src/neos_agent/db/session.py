@@ -49,7 +49,7 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
     return async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
-async def setup_db(app: Any, loop: Any) -> None:
+async def setup_db(app: Any, loop: Any = None) -> None:
     """Sanic before_server_start listener: create engine and session factory.
 
     Stores session factory on app.ctx.db and engine on app.ctx.db_engine.
@@ -60,7 +60,7 @@ async def setup_db(app: Any, loop: Any) -> None:
     app.ctx.db = create_session_factory(engine)
 
 
-async def teardown_db(app: Any, loop: Any) -> None:
+async def teardown_db(app: Any, loop: Any = None) -> None:
     """Sanic after_server_stop listener: dispose engine."""
     engine = getattr(app.ctx, "db_engine", None)
     if engine is not None:

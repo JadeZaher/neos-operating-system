@@ -838,7 +838,7 @@ async def drain_bridge_notice_outbox(
                 continue
             err = f"HTTP {status}"
         except Exception as exc:
-            err = f"{type(exc).__name__}: {str(exc)[:180]}"
+            err = f"Transport error ({type(exc).__name__})"
 
         row.last_error = err[:255]
         if row.attempt_count >= MAX_OUTBOX_ATTEMPTS:

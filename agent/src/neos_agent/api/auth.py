@@ -441,9 +441,7 @@ async def api_me(request: Request):
     cookie = request.cookies.get("neos_session")
 
     if not cookie:
-        all_cookies = list(request.cookies.keys())
-        logger.info("/auth/me: no neos_session cookie. All cookies: %s, Origin: %s, Referer: %s",
-                     all_cookies, request.headers.get("origin"), request.headers.get("referer"))
+        logger.debug("/auth/me: unauthenticated request (cookie_count=%d)", len(request.cookies))
         return json({"error": "Not authenticated"}, status=401)
 
     session_id = verify_session_cookie(cookie, settings.SESSION_SECRET)
@@ -561,8 +559,8 @@ async def api_logout(request: Request):
                         from neos_agent.services.engagement_delivery import disable_user_devices
                         await disable_user_devices(db, auth_session.user_id, auth_session_id=auth_session.id)
                         await db.commit()
-            except Exception:
-                logger.exception("Error during API logout session cleanup")
+            except Exception as exc:
+                logger.warning("Error during API logout session cleanup (%s)", type(exc).__name__)
 
     response = json({"success": True})
     response.delete_cookie("neos_session", path="/")
