@@ -145,7 +145,7 @@ async def test_create_app_serves_pwa_assets_without_touching_database():
         app = create_app(settings=_make_settings())
 
         @app.after_server_start
-        async def _poison_db(running_app, _loop):
+        async def _poison_db(running_app):
             running_app.ctx.db = MagicMock(side_effect=AssertionError("DB touched on PWA asset request"))
 
         for path in ("/manifest.webmanifest", "/sw.js", "/pwa-icon.svg"):

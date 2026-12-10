@@ -349,7 +349,7 @@ async def cleanup_expired_sessions(app, max_age_hours: int = 24) -> int:
     Returns:
         Number of sessions deleted.
     """
-    cutoff = datetime.utcnow() - timedelta(hours=max_age_hours)
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=max_age_hours)
     async with app.ctx.db() as db:
         result = await db.execute(
             delete(AgentSession).where(AgentSession.updated_at < cutoff)

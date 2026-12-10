@@ -169,7 +169,7 @@ async def dashboard_home(request: Request):
         request=request,
         counts=counts,
         activity=activity,
-        now=datetime.utcnow(),
+        now=datetime.now(timezone.utc).replace(tzinfo=None),
         active_page="dashboard",
     )
     return html(content)

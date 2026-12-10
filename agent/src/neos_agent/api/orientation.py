@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sanic import Blueprint, json
 from sanic.request import Request
@@ -488,7 +488,7 @@ async def save_progress(request: Request, ecosystem_id: uuid.UUID):
         from neos_agent.services.orientation_completion import validate_progress
         step_responses, completed_steps = await validate_progress(db, member, journey, progress, body, node_admin_actor)
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
 
         if progress:
             # Update existing
