@@ -196,8 +196,8 @@ async def logout(request: Request):
                         # Expire, never delete: an agent token may reference the row (FK).
                         auth_session.expires_at = datetime.now(timezone.utc)
                         await session.commit()
-            except Exception:
-                logger.exception("Error during logout session cleanup")
+            except Exception as exc:
+                logger.warning("Error during logout session cleanup (%s)", type(exc).__name__)
 
     response = json({"success": True})
     response.delete_cookie("neos_session", path="/")

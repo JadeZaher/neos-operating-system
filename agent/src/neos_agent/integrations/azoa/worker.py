@@ -208,7 +208,7 @@ async def drain_azoa_outbox(
 
                 resp = await client.request(method, url, json=body, headers=headers)
             except Exception as exc:
-                row.last_error = f"{type(exc).__name__}: {exc}"
+                row.last_error = f"Transport error ({type(exc).__name__})"
                 if row.attempt_count >= MAX_DISPATCH_ATTEMPTS:
                     row.state = "failed"
                 stats["failed"] += 1
@@ -218,7 +218,7 @@ async def drain_azoa_outbox(
                 try:
                     receipt = resp.json() if resp.content else {"status": resp.status_code}
                 except Exception:
-                    receipt = {"status": resp.status_code, "text": resp.text[:500]}
+                    receipt = {"status": resp.status_code}
 
                 row.azoa_receipt_json = receipt if isinstance(receipt, dict) else {"receipt": receipt}
                 row.state = "applied"
@@ -252,7 +252,7 @@ async def drain_azoa_outbox(
                         if effect is not None and effect.revoked_at is None:
                             effect.revoked_at = _utcnow_naive()
             else:
-                row.last_error = f"HTTP {resp.status_code}: {resp.text[:400]}"
+                row.last_error = f"HTTP {resp.status_code}"
                 if row.attempt_count >= MAX_DISPATCH_ATTEMPTS:
                     row.state = "failed"
                 stats["failed"] += 1

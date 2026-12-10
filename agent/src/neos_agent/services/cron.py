@@ -22,8 +22,8 @@ async def _evaluate_due_alerts(app):
         async with app.ctx.db() as session:
             await evaluate_due_alerts_and_rules(session)
             await session.commit()
-    except Exception:
-        logger.exception("Calendar alert/automation evaluation failed")
+    except Exception as exc:
+        logger.warning("Calendar alert/automation evaluation failed (%s)", type(exc).__name__)
 
 
 async def _drain_bridge_notices(app):
@@ -36,8 +36,8 @@ async def _drain_bridge_notices(app):
             await session.commit()
             if counts.get("sent") or counts.get("failed"):
                 logger.info("Bridge notice outbox drained: %s", counts)
-    except Exception:
-        logger.exception("Bridge notice outbox drain failed")
+    except Exception as exc:
+        logger.warning("Bridge notice outbox drain failed (%s)", type(exc).__name__)
 
 
 async def _drain_azoa_outbox(app):
@@ -53,8 +53,8 @@ async def _drain_azoa_outbox(app):
             await session.commit()
             if stats.get("applied") or stats.get("failed"):
                 logger.info("AZOA outbox drained: %s", stats)
-    except Exception:
-        logger.exception("AZOA outbox drain failed")
+    except Exception as exc:
+        logger.warning("AZOA outbox drain failed (%s)", type(exc).__name__)
 
 
 async def _advance_expired_rough_consensus(app):
@@ -84,8 +84,8 @@ async def _advance_expired_rough_consensus(app):
             if advanced:
                 await session.commit()
                 logger.info("Advanced %d expired rough-consensus proposals", advanced)
-    except Exception:
-        logger.exception("Expired rough-consensus check failed")
+    except Exception as exc:
+        logger.warning("Expired rough-consensus check failed (%s)", type(exc).__name__)
 
 
 async def run_cron_loop(app):
@@ -110,8 +110,8 @@ async def run_cron_loop(app):
         except asyncio.CancelledError:
             logger.info("Cron service stopping")
             break
-        except Exception:
-            logger.exception("Cron job error")
+        except Exception as exc:
+            logger.warning("Cron job error (%s)", type(exc).__name__)
 
 
 async def _cleanup_expired_sessions(app):
@@ -136,8 +136,8 @@ async def _cleanup_expired_sessions(app):
             if result.rowcount:
                 logger.info("Cleaned up %d expired challenges", result.rowcount)
             await session.commit()
-    except Exception:
-        logger.exception("Session cleanup failed")
+    except Exception as exc:
+        logger.warning("Session cleanup failed (%s)", type(exc).__name__)
 
 
 async def _auto_revert_emergencies(app):
@@ -174,8 +174,8 @@ async def _auto_revert_emergencies(app):
             if changed:
                 await session.commit()
                 logger.info("Emergency sweep moved %d emergencies", changed)
-    except Exception:
-        logger.exception("Emergency auto-revert check failed")
+    except Exception as exc:
+        logger.warning("Emergency auto-revert check failed (%s)", type(exc).__name__)
 
 
 async def _lock_and_revert(session, emergency_id, now) -> bool:
@@ -201,6 +201,6 @@ async def _lock_and_revert(session, emergency_id, now) -> bool:
         begin_recovery(emergency, now, trigger="auto_revert_timer")
         logger.info("Emergency %s auto-reverted open->half_open (timer expired at %s)", emergency.id, revert_at)
         return True
-    except Exception:
-        logger.exception("Auto-revert lock-and-transition failed for %s", emergency_id)
+    except Exception as exc:
+        logger.warning("Auto-revert lock-and-transition failed for %s (%s)", emergency_id, type(exc).__name__)
         return False

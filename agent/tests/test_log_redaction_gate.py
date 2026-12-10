@@ -489,3 +489,156 @@ def test_sanic_lifecycle_listeners_omit_deprecated_loop_arg():
         Sanic._app_registry.clear()
         Sanic._app_registry.update(prev_registry)
         Sanic.test_mode = prev_test_mode
+
+
+@pytest.mark.asyncio
+async def test_azoa_outbox_redacts_transport_errors_and_upstream_bodies():
+    import uuid
+    from neos_agent.integrations.azoa.worker import drain_azoa_outbox
+
+    eco_id = uuid.uuid4()
+    eco_config = SimpleNamespace(
+        ecosystem_id=eco_id,
+        enabled=True,
+        azoa_base_url="https://azoa.example.org",
+        azoa_api_key="azoa-key",
+        azoa_tenant_id="tenant-1",
+    )
+
+    def _make_row(idem: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            ecosystem_id=eco_id,
+            idempotency_key=idem,
+            operation="revoke_tenant_consent",
+            payload_json={"azoa_subject": "sub-1", "reason": "exit", "ecosystem_id": str(eco_id)},
+            stepup_envelope_json=None,
+            binding_id=None,
+            member_id=None,
+            attempt_count=0,
+            state="pending",
+            last_error=None,
+            azoa_receipt_json=None,
+        )
+
+    row_connect = _make_row("idem-connect")
+    row_502 = _make_row("idem-502")
+    row_200_html = _make_row("idem-200-html")
+
+    class _FakeScalars:
+        def __init__(self, items):
+            self._items = items
+
+        def all(self):
+            return self._items
+
+    class _FakeSession:
+        def __init__(self, items):
+            self._items = items
+
+        async def scalars(self, _stmt):
+            return _FakeScalars(self._items)
+
+        async def scalar(self, _stmt):
+            return eco_config
+
+        async def flush(self):
+            return None
+
+    def _mock_transport(request: httpx.Request) -> httpx.Response:
+        idem = request.headers["Idempotency-Key"]
+        if idem == "idem-connect":
+            raise httpx.ConnectError("proxy https://user:SECRET_PROXY@internal:8080 refused", request=request)
+        if idem == "idem-502":
+            return httpx.Response(502, text="<html>SECRET_UPSTREAM_BODY</html>")
+        return httpx.Response(200, text="<html>SECRET_RECEIPT_HTML</html>")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_mock_transport)) as client:
+        stats = await drain_azoa_outbox(_FakeSession([row_connect, row_502, row_200_html]), http_client=client)
+
+    assert stats == {"processed": 3, "applied": 1, "failed": 2, "skipped": 0}
+    assert row_connect.last_error == "Transport error (ConnectError)"
+    assert "SECRET_PROXY" not in (row_connect.last_error or "")
+    assert row_502.last_error == "HTTP 502"
+    assert "SECRET_UPSTREAM_BODY" not in (row_502.last_error or "")
+    assert row_200_html.azoa_receipt_json == {"status": 200}
+    assert "SECRET_RECEIPT_HTML" not in str(row_200_html.azoa_receipt_json)
+
+
+@pytest.mark.asyncio
+async def test_html_logout_redacts_cleanup_exception(caplog):
+    import uuid
+    from neos_agent.auth.middleware import make_session_cookie
+    from neos_agent.auth.routes import logout
+
+    secret = "test-html-logout-secret-0123456789abcdef"
+    cookie = make_session_cookie(str(uuid.uuid4()), secret)
+
+    class _FailingDbCtx:
+        async def __aenter__(self):
+            raise RuntimeError("HTML_LOGOUT_DB_SECRET")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            ctx=SimpleNamespace(
+                settings=SimpleNamespace(SESSION_SECRET=secret),
+                db=lambda: _FailingDbCtx(),
+            )
+        ),
+        cookies={"neos_session": cookie},
+    )
+    with caplog.at_level(logging.WARNING, logger="neos_agent.auth.routes"):
+        resp = await logout(request)
+
+    assert resp.status == 200
+    assert "RuntimeError" in caplog.text
+    assert "HTML_LOGOUT_DB_SECRET" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_cron_tasks_redact_db_exceptions(caplog):
+    from neos_agent.services.cron import _cleanup_expired_sessions, _drain_bridge_notices
+
+    class _FailingDbCtx:
+        async def __aenter__(self):
+            raise RuntimeError("CRON_DB_SECRET_XYZ")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    app = SimpleNamespace(ctx=SimpleNamespace(db=lambda: _FailingDbCtx()))
+    with caplog.at_level(logging.WARNING, logger="neos_agent.services.cron"):
+        await _drain_bridge_notices(app)
+        await _cleanup_expired_sessions(app)
+
+    assert caplog.text.count("RuntimeError") == 2
+    assert "CRON_DB_SECRET_XYZ" not in caplog.text
+
+
+def test_hardened_modules_have_no_logger_exception_calls():
+    hardened_paths = [
+        SRC_ROOT / "api" / "auth.py",
+        SRC_ROOT / "api" / "ai_assist.py",
+        SRC_ROOT / "auth" / "routes.py",
+        SRC_ROOT / "messaging" / "routes.py",
+        SRC_ROOT / "services" / "cron.py",
+        SRC_ROOT / "services" / "bridge_link.py",
+        SRC_ROOT / "skills" / "pipeline_executor.py",
+        SRC_ROOT / "integrations" / "azoa" / "worker.py",
+        SRC_ROOT / "main.py",
+    ]
+    violations: list[str] = []
+    for path in hardened_paths:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and _is_log_or_print_call(node)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "exception"
+            ):
+                violations.append(f"{path.relative_to(SRC_ROOT)}:{node.lineno}")
+
+    assert not violations, f"Found unredacted logger.exception calls: {violations}"

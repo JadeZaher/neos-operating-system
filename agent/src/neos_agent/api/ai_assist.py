@@ -112,8 +112,8 @@ async def assist(request: Request):
                 status=503,
             )
         return json_response({"text": text})
-    except Exception:
-        logger.exception("AI assist error")
+    except Exception as exc:
+        logger.warning("AI assist error (%s)", type(exc).__name__)
         return json_response(
             {
                 "error": _UNAVAILABLE,

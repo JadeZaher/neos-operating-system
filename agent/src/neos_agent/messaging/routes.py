@@ -93,8 +93,8 @@ async def messaging_ws(request: Request, ws):
                 return
             member = members[0]
             member_ids = [m.id for m in members]
-    except Exception:
-        logger.exception("WebSocket auth error")
+    except Exception as exc:
+        logger.warning("WebSocket auth error (%s)", type(exc).__name__)
         await ws.close(code=4001, reason="Authentication error")
         return
 
@@ -127,8 +127,8 @@ async def messaging_ws(request: Request, ws):
             if handler:
                 try:
                     await handler(ws, member, msg_data, app, member_ids=member_ids)
-                except Exception:
-                    logger.exception("Handler error for type=%s", msg_type)
+                except Exception as exc:
+                    logger.warning("Handler error for type=%s (%s)", msg_type, type(exc).__name__)
                     await ws.send('{"type":"error","data":{"message":"Internal error"}}')
             else:
                 await ws.send('{"type":"error","data":{"message":"Unknown message type"}}')
