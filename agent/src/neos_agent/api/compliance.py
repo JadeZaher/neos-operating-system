@@ -90,7 +90,7 @@ async def _ai_summary(facts: str) -> tuple[str | None, list | None]:
             timeout=45,
         )
     except Exception as exc:
-        logger.error("AI compliance generation failed: %s", exc)
+        logger.error("AI compliance generation failed (%s)", type(exc).__name__)
         return None, None
     raw = ((result or {}).get("content") or "").strip()
     if not raw:

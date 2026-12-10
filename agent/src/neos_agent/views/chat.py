@@ -440,7 +440,7 @@ async def send_message(request: Request):
                 member_id=member_id,
             )
         except Exception as exc:
-            logger.exception("Failed to load chat session: %s", exc)
+            logger.error("Failed to load chat session (%s)", type(exc).__name__)
             await emit_chat_event(response, "morph", '<div id="typing-indicator"></div>')
             await emit_chat_event(response, "append", render_system_message(
                 "error", "Unable to start a session. Please try again."
@@ -686,7 +686,7 @@ async def send_message(request: Request):
                             await db.commit()
 
         except (asyncio.TimeoutError, TimeoutError) as exc:
-            logger.warning("Chat stream timed out: %s", exc)
+            logger.warning("Chat stream timed out (%s)", type(exc).__name__)
             # Remove stale typing/processing indicator
             await emit_chat_event(
                 response, "morph",
@@ -700,7 +700,7 @@ async def send_message(request: Request):
                 ),
             )
         except Exception as exc:
-            logger.exception("Chat error: %s", exc)
+            logger.error("Chat error (%s)", type(exc).__name__)
             # Remove stale typing/processing indicator
             await emit_chat_event(
                 response, "morph",

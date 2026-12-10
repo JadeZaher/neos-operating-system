@@ -530,7 +530,7 @@ def verify_azoa_id_token(
             options={"require": ["iss", "sub", "aud", "exp", "nonce"]},
         )
     except Exception as exc:
-        logger.warning("AZOA id_token verification failed: %s", exc)
+        logger.warning("AZOA id_token verification failed (%s)", type(exc).__name__)
         return None
 
     token_nonce = claims.get("nonce")

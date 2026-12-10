@@ -66,7 +66,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
             await registry.load_all(neos_path)
             logger.info("Loaded %d skills from %s", registry.count, neos_path)
         except Exception as e:
-            logger.error("Failed to load skills: %s (running in degraded mode)", e)
+            logger.error("Failed to load skills (%s); running in degraded mode", type(e).__name__)
 
         app.ctx.skills = registry
 
@@ -84,7 +84,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
             from neos_agent.services.node_admin import initialize_node_support
             await initialize_node_support(app.ctx.db, settings.NODE_ADMIN_BOOTSTRAP_USER_IDS)
         except Exception as e:
-            logger.error("Failed to initialize database: %s", e)
+            logger.error("Failed to initialize database (%s)", type(e).__name__)
             app.ctx.db = None
             app.ctx.db_engine = None
             return
@@ -114,7 +114,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                     await session.commit()
                     logger.info("Created default OmniOne ecosystem")
         except Exception as e:
-            logger.warning("Could not ensure default ecosystem: %s", e)
+            logger.warning("Could not ensure default ecosystem (%s)", type(e).__name__)
 
     @app.after_server_stop
     async def close_db(app, loop):
@@ -123,7 +123,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
             from neos_agent.db.session import teardown_db
             await teardown_db(app, loop)
         except Exception as e:
-            logger.warning("Error during database cleanup: %s", e)
+            logger.warning("Error during database cleanup (%s)", type(e).__name__)
 
     # Register API blueprints
     from neos_agent.api.health import health_bp

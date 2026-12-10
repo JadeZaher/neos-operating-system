@@ -43,7 +43,7 @@ class SkillRegistry:
                 skill = parse_skill_file(file_path)
                 self._skills[skill.meta.name] = skill
             except SkillParseError as e:
-                logger.warning("Skipping unparseable skill %s: %s", file_path, e)
+                logger.warning("Skipping unparseable skill %s (%s)", file_path, type(e).__name__)
 
         # Build dependency graph
         self._graph = SkillGraph()

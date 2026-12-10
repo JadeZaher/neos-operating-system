@@ -7,6 +7,7 @@ configurations and works with any SQLAlchemy models and domain logic.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -16,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from neos_agent.skills.loader import discover_skill_files, parse_skill_file, ParsedSkill
 from neos_agent.skills.pipeline_executor import create_tool_handler
 from neos_agent.skills.pipeline_schema import PipelineConfig
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -96,8 +99,8 @@ class ToolRegistry:
                 skill = parse_skill_file(skill_file)
                 self.register_from_skill(skill)
             except Exception as e:
-                # Log error but continue processing other skills
-                print(f"Failed to load skill {skill_file}: {e}")
+                # Log error type only; never expose raw exception text or skill internals
+                logger.warning("Failed to load skill %s (%s)", skill_file, type(e).__name__)
     
     def get_tool(self, name: str) -> ToolDef | None:
         """Get a tool by name.
