@@ -349,7 +349,7 @@ async def get_ecosystem_admins(request: Request, ecosystem_id: uuid.UUID):
 @authenticated
 async def claim_ecosystem_admin(request: Request, ecosystem_id: uuid.UUID):
     """Take a vacant internal and/or external seat for yourself. A held seat is refused."""
-    body = request.json or {}
+    body = parse_json_object(request)
     raw = body.get("designations")
     if raw is None:
         one = body.get("designation")
@@ -371,7 +371,7 @@ async def post_ecosystem_admin(request: Request, ecosystem_id: uuid.UUID):
     TODO: a member election of the external rep is not implemented. An owner or
     admin appoints the Rep Link until that exists.
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     try:
         member_id = uuid.UUID(str(body.get("member_id", "")))
     except (TypeError, ValueError):
@@ -389,7 +389,7 @@ async def post_ecosystem_admin(request: Request, ecosystem_id: uuid.UUID):
 @authenticated
 async def put_ecosystem_admin(request: Request, ecosystem_id: uuid.UUID, member_id: uuid.UUID):
     """Re-designate an admin. They keep exactly this one link, so the last admin is not removed."""
-    body = request.json or {}
+    body = parse_json_object(request)
     async with request.app.ctx.db() as db:
         caller = await caller_in(db, request, ecosystem_id)
         await redesignate_admin(
@@ -549,7 +549,7 @@ async def assign_quiz_to_ecosystem(request: Request, ecosystem_id: uuid.UUID):
     Accepts JSON: {"quiz_id": "...", "is_entry_quiz": true/false}
     Returns JSON: {"status": "assigned", "quiz_id": "...", "is_entry_quiz": ...}
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     quiz_id_str = body.get("quiz_id")
     is_entry_quiz = body.get("is_entry_quiz", False)
 
@@ -608,7 +608,7 @@ async def unassign_quiz_from_ecosystem(request: Request, ecosystem_id: uuid.UUID
     Accepts JSON: {"quiz_id": "..."}
     Clears the quiz's ecosystem_id and is_entry_quiz flag.
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     quiz_id_str = body.get("quiz_id")
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")

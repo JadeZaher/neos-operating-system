@@ -1117,7 +1117,7 @@ async def list_proposal_templates(request: Request):
 @authenticated
 async def create_proposal_template(request: Request):
     """POST /api/v1/proposals/templates -- Create a structured proposal template for an ecosystem."""
-    body = request.json or {}
+    body = parse_json_object(request)
     raw_eco = body.get("ecosystem_id")
     if not raw_eco:
         raise ApiError(400, "ecosystem_id is required")
@@ -1186,7 +1186,7 @@ async def list_alternatives(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def create_alternative(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/alternatives -- Propose a structured counter-proposal during advice or consent."""
-    body = request.json or {}
+    body = parse_json_object(request)
     title = (body.get("title") or "").strip()
     proposed_change = (body.get("proposed_change") or "").strip()
     rationale = (body.get("rationale") or "").strip()
@@ -1221,7 +1221,7 @@ async def create_alternative(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def update_alternative_status(request: Request, proposal_id: uuid.UUID, alt_id: uuid.UUID):
     """PATCH/PUT /api/v1/proposals/:id/alternatives/:alt_id -- Mark an alternative integrated, selected, or declined."""
-    body = request.json or {}
+    body = parse_json_object(request)
     new_status = (body.get("status") or "").strip().lower()
     if new_status not in ALTERNATIVE_STATUSES:
         raise ApiError(400, f"status must be one of: {', '.join(ALTERNATIVE_STATUSES)}", {"allowed": list(ALTERNATIVE_STATUSES)})
@@ -1287,7 +1287,7 @@ async def get_temperature_poll(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def submit_temperature_poll(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/temperature -- Record or update a non-binding temperature signal ('humming')."""
-    body = request.json or {}
+    body = parse_json_object(request)
     signal = (body.get("signal") or "").strip().lower()
     if signal not in TEMPERATURE_SIGNALS:
         raise ApiError(
@@ -1340,7 +1340,7 @@ async def submit_temperature_poll(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def address_objection_endpoint(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/objections/address -- Substantively address a reasoned objection (RFC 7282)."""
-    body = request.json or {}
+    body = parse_json_object(request)
     raw_member_id = body.get("objector_member_id") or body.get("member_id")
     parsed_member_id = None
     if raw_member_id not in (None, ""):
@@ -1383,7 +1383,7 @@ async def address_objection_endpoint(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def call_rough_consensus_endpoint(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/call-rough-consensus -- Non-author Consensus Caller opens the 48h confirm window."""
-    body = request.json or {}
+    body = parse_json_object(request)
     rationale = body.get("rationale") or ""
 
     async with request.app.ctx.db() as session:
@@ -1399,7 +1399,7 @@ async def call_rough_consensus_endpoint(request: Request, proposal_id: uuid.UUID
 @authenticated
 async def unheard_power_flag_endpoint(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/unheard-power-flag -- Overruled objector flags unheard_power_flag=True."""
-    body = request.json or {}
+    body = parse_json_object(request)
     note = body.get("note")
 
     async with request.app.ctx.db() as session:
@@ -1415,7 +1415,7 @@ async def unheard_power_flag_endpoint(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def file_or_cosign_appeal(request: Request, proposal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/appeal -- Initiate or co-sign a 2-member SafeguardTrigger appeal hold."""
-    body = request.json or {}
+    body = parse_json_object(request)
     reason = (body.get("reason") or "").strip()
     if len(reason) < 10:
         raise ApiError(400, "Appeal reason must be at least 10 characters")
@@ -1494,7 +1494,7 @@ async def file_or_cosign_appeal(request: Request, proposal_id: uuid.UUID):
 @authenticated
 async def resolve_appeal(request: Request, proposal_id: uuid.UUID, appeal_id: uuid.UUID):
     """POST /api/v1/proposals/:id/appeal/:appeal_id/resolve -- Independent steward resolves a SafeguardTrigger appeal."""
-    body = request.json or {}
+    body = parse_json_object(request)
     resolution = (body.get("resolution") or "").strip()
     outcome = (body.get("outcome") or "dismissed").strip().lower()
     if len(resolution) < 10:

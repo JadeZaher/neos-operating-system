@@ -10,6 +10,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.errors import ApiError
+from neos_agent.api.helpers import parse_body
 from neos_agent.api.schemas.node_admin import NodeAdminGrantRequest, NodeAdminRevokeRequest, SupportCommandRequest, SupportInspectRequest
 from neos_agent.db.models import Ecosystem, NodeAdmin, NodeAdminAction, NodeAdminSnapshot, User
 from neos_agent.db.models._base import GUID
@@ -133,14 +134,14 @@ async def resources(request, kind):
 @node_admin_api_bp.post("/inspect")
 @audited
 async def inspect(request):
-    data = SupportInspectRequest.model_validate(request.json or {})
+    data = parse_body(request, SupportInspectRequest, error_message="Invalid support request")
     return json(await inspect_resource(request.app.ctx.db, actor_id(request), data.resource_type, data.resource_id, data.reason))
 
 
 @node_admin_api_bp.post("/commands")
 @audited
 async def command(request):
-    data = SupportCommandRequest.model_validate(request.json or {})
+    data = parse_body(request, SupportCommandRequest, error_message="Invalid support request")
     return json(await execute_command(request.app.ctx.db, actor_id(request), data))
 
 
@@ -175,14 +176,14 @@ async def users(request):
 @node_admin_api_bp.post("/admins")
 @audited
 async def grant(request):
-    data = NodeAdminGrantRequest.model_validate(request.json or {})
+    data = parse_body(request, NodeAdminGrantRequest, error_message="Invalid support request")
     return json(await change_admin(request.app.ctx.db, actor_id(request), data.user_id, data.reason))
 
 
 @node_admin_api_bp.post("/admins/<user_id:uuid>/revoke")
 @audited
 async def revoke(request, user_id):
-    data = NodeAdminRevokeRequest.model_validate(request.json or {})
+    data = parse_body(request, NodeAdminRevokeRequest, error_message="Invalid support request")
     return json(await change_admin(request.app.ctx.db, actor_id(request), user_id, data.reason, revoke=True))
 
 

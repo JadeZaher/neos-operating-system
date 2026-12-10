@@ -24,7 +24,7 @@ from sanic.request import Request
 from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user
 from neos_agent.auth.middleware import make_session_cookie
 from neos_agent.db.models import AuthSession, UserDeviceKey
 from neos_agent.services.device_journey import (
@@ -67,7 +67,7 @@ def _parse_optional_uuid(raw, field_name: str) -> uuid.UUID | None:
 @device_journey_api_bp.post("/touch")
 async def guest_touch(request: Request):
     """POST /api/v1/journey-device/touch -- Zero-account Tier -1 micro-action."""
-    body = request.json or {}
+    body = parse_json_object(request)
     ecosystem_id = _parse_optional_uuid(body.get("ecosystem_id"), "ecosystem_id")
 
     async with request.app.ctx.db() as session:
@@ -90,7 +90,7 @@ async def guest_touch(request: Request):
 @device_journey_api_bp.post("/challenge")
 async def device_challenge(request: Request):
     """POST /api/v1/journey-device/challenge -- Issue a short-lived challenge for an Ed25519 or P-256 did:key."""
-    body = request.json or {}
+    body = parse_json_object(request)
     did = (body.get("did") or body.get("pubkey_did") or "").strip()
     if not did:
         raise ApiError(400, "did is required")
@@ -106,7 +106,7 @@ async def device_challenge(request: Request):
 @device_journey_api_bp.post("/claim")
 async def claim_journey(request: Request):
     """POST /api/v1/journey-device/claim -- Promote a Tier -1 DeviceGuestJourney into a Tier 0 User + UserDeviceKey."""
-    body = request.json or {}
+    body = parse_json_object(request)
     settings = request.app.ctx.settings
 
     async with request.app.ctx.db() as session:
@@ -148,7 +148,7 @@ async def claim_journey(request: Request):
 @device_journey_api_bp.post("/login")
 async def device_key_login(request: Request):
     """POST /api/v1/journey-device/login -- Mint a standard neos_session from any active non-revoked UserDeviceKey."""
-    body = request.json or {}
+    body = parse_json_object(request)
     settings = request.app.ctx.settings
 
     async with request.app.ctx.db() as session:
@@ -202,7 +202,7 @@ async def add_device_key(request: Request):
     user, unauth = require_auth_user(request)
     if unauth is not None:
         return unauth
-    body = request.json or {}
+    body = parse_json_object(request)
 
     async with request.app.ctx.db() as session:
         device_key = await add_linked_device_key(

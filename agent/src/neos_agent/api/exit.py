@@ -19,7 +19,7 @@ from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
 from neos_agent.api.helpers import (
     apply_ecosystem_name_filter, build_search_filter, get_authorized_ecosystem_ids, get_ecosystem_ids,
-    parse_pagination, serialize_shared_ecosystem_ids,
+    parse_body, parse_pagination, serialize_shared_ecosystem_ids,
 )
 from neos_agent.api.policy import can_steward_exit, is_active_member_in, is_exit_leaver
 from neos_agent.api.schemas.exit import ExitCreateRequest, ExitDetail, ExitListItem, ExitStatusRequest
@@ -178,10 +178,7 @@ async def get_exit(request: Request, exit_id: uuid.UUID):
 @authenticated
 async def create_exit(request: Request):
     """POST /api/v1/exit {ecosystem_id, exit_type, reason} -- the caller files their OWN exit."""
-    try:
-        create_req = ExitCreateRequest(**(request.json or {}))
-    except Exception:
-        raise ApiError(400, "Choose the ecosystem you are leaving.")
+    create_req = parse_body(request, ExitCreateRequest, error_message="Choose the ecosystem you are leaving.")
     if create_req.exit_type not in HANDOFF_DAYS:
         raise ApiError(400, "Choose a standard (30-day) or urgent (7-day) handoff.")
     today = _today()
@@ -255,10 +252,7 @@ async def apply_exit_move(session, record: ExitRecord, caller: Member | None, ne
 @authenticated
 async def status_transition(request: Request, exit_id: uuid.UUID):
     """POST /api/v1/exit/:id/status {new_status} -- moves from EXIT_MOVES; never a free-text status."""
-    try:
-        status_req = ExitStatusRequest(**(request.json or {}))
-    except Exception:
-        raise ApiError(400, "Say which status the exit should move to.")
+    status_req = parse_body(request, ExitStatusRequest, error_message="Say which status the exit should move to.")
     new_status = status_req.new_status
     if new_status not in EXIT_STATUSES:
         raise ApiError(400, "That is not an exit status.", {"allowed": list(EXIT_STATUSES)})

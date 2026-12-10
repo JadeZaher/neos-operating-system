@@ -25,7 +25,7 @@ from neos_agent.auth.middleware import verify_session_cookie
 from neos_agent.config import get_settings
 from neos_agent.db.models import AgentToken, AuthSession
 
-from .helpers import require_auth
+from .helpers import parse_json_object, require_auth
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ async def mint_agent_token(request: Request):
     if user is None:
         return json({"error": "Authentication required"}, status=401)
 
-    body = request.json or {}
+    body = parse_json_object(request)
     label = str(body.get("label") or "My agent").strip()[:120] or "My agent"
     try:
         days = int(body.get("expires_in_days") or DEFAULT_TOKEN_DAYS)

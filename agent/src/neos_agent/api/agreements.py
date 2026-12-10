@@ -775,7 +775,7 @@ async def status_transition(request: Request, agreement_id: uuid.UUID):
     test are mandatory before activation; activation also needs test evidence.
     Returns JSON: AgreementDetail plus auto_transitions (and decision_record_id when minted).
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     new_status = body.get("status")
     if not new_status:
         raise ApiError(400, "\"status\" field is required")
@@ -1266,7 +1266,7 @@ async def rollback_agreement(request: Request, agreement_id: uuid.UUID, version_
 @authenticated
 async def initiate_emergency_archive(request: Request, agreement_id: uuid.UUID):
     """POST /api/v1/agreements/:id/initiate-archive -- Steward A initiates 2-distinct-steward archival."""
-    body = request.json or {}
+    body = parse_json_object(request)
     reason = (body.get("reason") or "").strip()
     if len(reason) < 8:
         raise ApiError(400, "A written reason (at least 8 characters) is required to initiate archival")
@@ -1302,7 +1302,7 @@ async def initiate_emergency_archive(request: Request, agreement_id: uuid.UUID):
 @authenticated
 async def confirm_emergency_archive(request: Request, agreement_id: uuid.UUID):
     """POST /api/v1/agreements/:id/confirm-archive -- Steward B (!= Steward A) confirms archival, recording DecisionRecord + removal_log."""
-    body = request.json or {}
+    body = parse_json_object(request)
     note = (body.get("note") or "").strip() or None
 
     async with request.app.ctx.db() as db:

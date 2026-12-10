@@ -472,7 +472,7 @@ async def domain_join_gates(request: Request, domain_id: uuid.UUID):
 @authenticated
 async def join_domain_participation(request: Request, domain_id: uuid.UUID):
     """Join a domain after satisfying its ecosystem's agreement gates."""
-    body = request.json or {}
+    body = parse_json_object(request)
     role = body.get("role", "member")
     if role != "member":
         raise ApiError(403, "Participation grants member access; stewardship roles require a separate governance action")
@@ -560,7 +560,7 @@ async def assign_quiz_to_domain(request: Request, domain_id_a: uuid.UUID):
 
     Accepts JSON: {"quiz_id": "...", "is_entry_quiz": true/false}
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     quiz_id_str = body.get("quiz_id")
     is_entry = body.get("is_entry_quiz", False)
 
@@ -612,7 +612,7 @@ async def unassign_quiz_from_domain(request: Request, domain_id_u: uuid.UUID):
 
     Accepts JSON: {"quiz_id": "..."}
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     quiz_id_str = body.get("quiz_id")
     if not quiz_id_str:
         raise ApiError(400, "quiz_id is required")

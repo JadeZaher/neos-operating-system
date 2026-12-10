@@ -31,7 +31,7 @@ from neos_agent.services import health
 
 from .errors import ApiError
 from .guards import authenticated, caller_in
-from .helpers import get_ecosystem_ids, parse_pagination
+from .helpers import get_ecosystem_ids, parse_json_object, parse_pagination
 from .policy import is_active_member_in
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def _summary_to_dict(s: ComplianceSummary) -> dict:
 async def _target_ecosystem(db, request: Request) -> uuid.UUID:
     """The ecosystem a summary is generated for: the body's `ecosystem_id`, else the one selected; active members only."""
     selected = get_ecosystem_ids(request)
-    raw = (request.json or {}).get("ecosystem_id") or (str(selected[0]) if len(selected) == 1 else None)
+    raw = parse_json_object(request).get("ecosystem_id") or (str(selected[0]) if len(selected) == 1 else None)
     if not raw:
         raise ApiError(400, "Choose an ecosystem (ecosystem_id)")
     try:

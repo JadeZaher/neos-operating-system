@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import caller_in
-from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.helpers import parse_json_object, require_auth_user
 from neos_agent.api.policy import can_administer_ecosystem, is_active_member_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.db.models import (
@@ -129,7 +129,7 @@ async def create_governance_event(request: Request):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     title = str(body.get("title") or "").strip()
     if not title or len(title) > 255:
         raise ApiError(400, "'title' is required (1-255 characters)")
@@ -214,7 +214,7 @@ async def update_governance_event(request: Request, event_id: uuid.UUID):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     async with request.app.ctx.db() as db:
         ev = await db.get(GovernanceEvent, event_id)
         if ev is None:
@@ -290,7 +290,7 @@ async def rsvp_governance_event(request: Request, event_id: uuid.UUID):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     status_val = str(body.get("status") or "going").strip().lower()
     if status_val not in RSVP_STATUSES:
         raise ApiError(400, f"Unsupported RSVP status: {status_val}")
@@ -473,7 +473,7 @@ async def create_feed_token(request: Request):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     label = str(body.get("label") or "Personal calendar feed").strip()[:120]
     include_commitments = bool(body.get("include_commitments", True))
     include_events = bool(body.get("include_events", True))
@@ -611,7 +611,7 @@ async def create_event_alert(request: Request):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     source_kind = str(body.get("source_kind") or "").strip().lower()
     if source_kind not in ALERT_SOURCE_KINDS:
         raise ApiError(400, f"Unsupported source_kind: {source_kind}")
@@ -795,7 +795,7 @@ async def create_automation_rule(request: Request):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     name = str(body.get("name") or "").strip()
     if not name or len(name) > 160:
         raise ApiError(400, "'name' is required (1-160 characters)")
@@ -855,7 +855,7 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
     if error:
         return error
 
-    body = request.json or {}
+    body = parse_json_object(request)
     async with request.app.ctx.db() as db:
         rule = await db.scalar(
             select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.owner_user_id == user.id)

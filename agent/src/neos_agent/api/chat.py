@@ -34,7 +34,7 @@ from sqlalchemy import select, or_, and_
 
 from neos_agent.api.guards import caller_in, caller_user_id
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, require_auth_user
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_json_object, require_auth_user
 from neos_agent.api.policy import is_active_member_in
 from neos_agent.db.models import AgentSession, Ecosystem, Member
 from neos_agent.ai.provider import AICompletionUnavailable, acompletion, is_ai_enabled
@@ -1177,8 +1177,9 @@ async def send_message(request: Request):
     """
     member = getattr(request.ctx, "member", None)
 
-    body = request.json or {}
-    message = body.get("message", "").strip()
+    body = parse_json_object(request)
+    raw_message = body.get("message", "")
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
     if not message:
         return json_response({"error": "Message is required"}, status=400)
     request.ctx.proposal_user_message = message
@@ -1793,8 +1794,9 @@ async def update_session_privacy(request: Request, session_id: str):
     """PATCH /api/v1/chat/sessions/:id/privacy — Update privacy setting."""
     member = getattr(request.ctx, "member", None)
 
-    body = request.json or {}
-    privacy = body.get("privacy", "").strip()
+    body = parse_json_object(request)
+    raw_privacy = body.get("privacy", "")
+    privacy = raw_privacy.strip() if isinstance(raw_privacy, str) else ""
     if privacy not in ("private", "ecosystem", "public"):
         return json_response({"error": "privacy must be private, ecosystem, or public"}, status=400)
 

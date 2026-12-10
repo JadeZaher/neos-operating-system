@@ -16,7 +16,7 @@ from sanic.request import Request
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_user_id
-from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_json_object, parse_pagination
 from neos_agent.api.schemas.messaging import CreateConversationRequest
 from neos_agent.services import member_messaging as messaging
 
@@ -64,7 +64,7 @@ async def create_conversation(request: Request):
 @authenticated
 async def send_message(request: Request, conversation_id: uuid.UUID):
     async with request.app.ctx.db() as session:
-        prepared = await messaging.prepare_message(session, caller_user_id(request), conversation_id, (request.json or {}).get("content"))
+        prepared = await messaging.prepare_message(session, caller_user_id(request), conversation_id, parse_json_object(request).get("content"))
         result = await messaging.post_message(session, prepared)
         await session.commit()
         await messaging.broadcast_committed(session)

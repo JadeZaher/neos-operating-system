@@ -31,7 +31,7 @@ from neos_agent.db.models import (
     SharesNeeds,
 )
 
-from .helpers import require_auth
+from .helpers import parse_json_object, require_auth
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +194,7 @@ async def create_my_decision(request: Request):
     if user is None:
         return json({"error": "Authentication required"}, status=401)
 
-    body = request.json or {}
+    body = parse_json_object(request)
     subject_type = str(body.get("subject_type") or "").strip()
     if subject_type not in SUBJECT_TYPES:
         return json({"error": f"subject_type must be one of {', '.join(SUBJECT_TYPES)}"}, status=400)
@@ -308,7 +308,7 @@ async def update_my_decision(request: Request, decision_id: uuid.UUID):
     if err_resp:
         return err_resp
 
-    body = request.json or {}
+    body = parse_json_object(request)
     new_text = body.get("decision")
     new_state = body.get("state")
     new_notes = body.get("notes", None)

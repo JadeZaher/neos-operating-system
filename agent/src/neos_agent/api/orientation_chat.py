@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import json as _json
 import uuid
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 from sanic import Blueprint, json
 from sqlalchemy import select
 
 from neos_agent.ai.provider import acompletion, is_ai_enabled
 from neos_agent.api.errors import ApiError
-from neos_agent.api.helpers import require_auth_user
+from neos_agent.api.helpers import parse_body, require_auth_user
 from neos_agent.db.models import JourneyMap, Member, OrientationChatSession, UserJourneyProgress
 from neos_agent.services.orientation_content import entrant_content, journey_fingerprint, validate_ai_step
 
@@ -81,10 +81,11 @@ async def send_message(request):
     owner, error = require_auth_user(request)
     if error:
         return error
-    try:
-        body = OrientationMessage.model_validate(request.json or {})
-    except ValidationError:
-        raise ApiError(400, "Send a journey id, a message of 1–2000 characters, and an optional conversation id") from None
+    body = parse_body(
+        request,
+        OrientationMessage,
+        error_message="Send a journey id, a message of 1–2000 characters, and an optional conversation id",
+    )
     if not _availability()["available"]:
         raise ApiError(503, "Orientation chat is unavailable. You can continue without it.")
     async with request.app.ctx.db() as db:

@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from neos_agent.db.models import Member, Team, TeamMembership
 from neos_agent.api.errors import ApiError, get_scoped_or_404
 from neos_agent.api.guards import authenticated, caller_in
-from neos_agent.api.helpers import get_ecosystem_ids, parse_body
+from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_json_object
 from neos_agent.api.policy import can_administer_ecosystem
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.teams import (
@@ -134,7 +134,7 @@ async def get_team(request: Request, team_id: uuid.UUID):
 @authenticated
 async def join_team(request: Request, team_id: uuid.UUID):
     from neos_agent.services.join_gates import join_gate_summary, require_join_gates
-    if request.json and set(request.json):
+    if parse_json_object(request):
         raise ApiError(400, "Team self-join takes no member or role fields")
     async with request.app.ctx.db() as session:
         team = await get_scoped_or_404(session, request, Team, team_id, label="Team")
@@ -397,8 +397,8 @@ async def list_team_quizzes(request: Request, team_id: uuid.UUID):
 async def assign_team_quiz(request: Request, team_id: uuid.UUID):
     from neos_agent.db.course_models import Quiz
     from neos_agent.api.guards import quiz_steward_or_error
-    from neos_agent.api.quizzes import copy_quiz
-    body = request.json or {}
+    from neos_agent.api.quizzes import copy_quiz  # FX-Onboard A9
+    body = parse_json_object(request)
     try:
         quiz_id = uuid.UUID(str(body.get("quiz_id")))
     except (TypeError, ValueError):
@@ -429,7 +429,7 @@ async def unassign_team_quiz(request: Request, team_id: uuid.UUID):
     from neos_agent.db.course_models import Quiz
     from neos_agent.api.guards import quiz_steward_or_error
     try:
-        quiz_id = uuid.UUID(str((request.json or {}).get("quiz_id")))
+        quiz_id = uuid.UUID(str(parse_json_object(request).get("quiz_id")))
     except (TypeError, ValueError):
         raise ApiError(400, "Invalid quiz_id") from None
     async with request.app.ctx.db() as session:

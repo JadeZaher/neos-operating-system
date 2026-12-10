@@ -30,6 +30,7 @@ from neos_agent.services.member_messaging import owner_contact
 
 from .errors import ApiError
 from .guards import JOIN_REQUIRED, authenticated, caller_in, caller_in_or_join_required
+from .helpers import parse_json_object
 from .policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -226,7 +227,7 @@ async def get_journey_map(request: Request, journey_map_id: uuid.UUID):
 @authenticated
 async def create_journey_map(request: Request, ecosystem_id: uuid.UUID):
     """POST -- Create a new journey map for an ecosystem."""
-    body = request.json or {}
+    body = parse_json_object(request)
     title = (body.get("title") or "").strip()
     if not title:
         return json({"error": "title is required"}, status=400)
@@ -279,7 +280,7 @@ async def create_journey_map(request: Request, ecosystem_id: uuid.UUID):
 @authenticated
 async def update_journey_map(request: Request, journey_map_id: uuid.UUID):
     """PUT -- Update an existing journey map (an active steward of its ecosystem)."""
-    body = request.json or {}
+    body = parse_json_object(request)
     if "content_sequence" in body and not isinstance(body["content_sequence"], list):
         return json({"error": "content_sequence must be a list"}, status=400)
 
@@ -412,7 +413,7 @@ async def save_progress(request: Request, ecosystem_id: uuid.UUID):
     was_recommended, step_key, step_response, status.
     Returns JSON: saved progress summary.
     """
-    body = request.json or {}
+    body = parse_json_object(request)
 
     async with request.app.ctx.db() as db:
         # Beginning an orientation is joining's first step: no row here is a 409 the client answers by joining.
@@ -508,8 +509,8 @@ async def save_genplan_input(request: Request):
     Accepts JSON payload with orientation choice data.
     Returns JSON: {"status": "ok", "received": true}
     """
-    body = request.json or {}
-    if not isinstance(body, dict) or set(body) - {"ethos_id", "journey_step_id", "section_key", "choice_key", "choice_label", "choice_index", "output_text"}:
+    body = parse_json_object(request)
+    if set(body) - {"ethos_id", "journey_step_id", "section_key", "choice_key", "choice_label", "choice_index", "output_text"}:
         raise ApiError(400, "Use only the documented saved-choice fields")
     try:
         ecosystem_id = uuid.UUID(str(body.get("ethos_id", "")))

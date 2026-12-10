@@ -34,7 +34,7 @@ from neos_agent.api.policy import can_manage_onboarding, can_read_onboarding_rec
 from neos_agent.services import dates
 from neos_agent.services.agreement_consent import missing_agreement_consents, required_agreements_for_scope
 from neos_agent.services.member_lifecycle import agreement_brief
-from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, parse_pagination
+from neos_agent.api.helpers import get_authorized_ecosystem_ids, get_ecosystem_ids, parse_body, parse_json_object, parse_pagination
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
 from neos_agent.api.schemas.onboarding import CeremonyState, OnboardingListItem, SectionConsentRequest
 
@@ -395,7 +395,7 @@ async def submit_agreement_walkthrough_consent(request: Request, agreement_id: u
     `lets_talk` records the member's question for stewards while keeping `withdrawn_at` set so
     `join_gates` never prematurely activates membership until the member flips to `yes`.
     """
-    body = request.json or {}
+    body = parse_json_object(request)
     stance = str(body.get("consent_stance") or "yes").strip().lower()
     if stance not in ("yes", "lets_talk"):
         raise ApiError(400, "'consent_stance' must be 'yes' or 'lets_talk'.")

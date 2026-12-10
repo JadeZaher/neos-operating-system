@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import authenticated, caller_in, caller_user_id
+from neos_agent.api.helpers import parse_json_object
 from neos_agent.api.policy import is_proposal_author, is_steward_in
 from neos_agent.db.models import (
     BridgeDraftConfirmation,
@@ -130,7 +131,7 @@ async def list_ecosystem_bridge_links(request: Request, eco_id: uuid.UUID):
 @bridge_api_bp.post("/ecosystems/<eco_id:uuid>/links")
 @authenticated
 async def create_ecosystem_bridge_link(request: Request, eco_id: uuid.UUID):
-    body = request.json or {}
+    body = parse_json_object(request)
     name = str(body.get("name") or "").strip()
     bridge_api_url = str(body.get("bridge_api_url") or "").strip()
     notice_url = str(body.get("notice_url") or "").strip() or None
@@ -223,7 +224,7 @@ async def get_my_bridge_consent(request: Request):
 @bridge_api_bp.put("/me/consent")
 @authenticated
 async def update_my_bridge_consent(request: Request):
-    body = request.json or {}
+    body = parse_json_object(request)
     eco_id = _parse_eco_uuid(body.get("ecosystem_id"))
     allow = body.get("allow_room_drafts")
     if not isinstance(allow, bool):
@@ -242,7 +243,7 @@ async def update_my_bridge_consent(request: Request):
 @bridge_api_bp.post("/me/pair-code")
 @authenticated
 async def create_my_pair_code(request: Request):
-    body = request.json or {}
+    body = parse_json_object(request)
     eco_id = _parse_eco_uuid(body.get("ecosystem_id"))
     async with request.app.ctx.db() as session:
         member = await caller_in(session, request, eco_id)
@@ -292,7 +293,7 @@ async def list_my_room_drafts(request: Request):
 @bridge_api_bp.post("/me/drafts/<proposal_id:uuid>/accept")
 @authenticated
 async def accept_my_room_draft(request: Request, proposal_id: uuid.UUID):
-    body = request.json or {}
+    body = parse_json_object(request)
     open_advice = bool(body.get("open_advice", False))
 
     async with request.app.ctx.db() as session:
@@ -382,7 +383,7 @@ async def list_my_pending_bridge_posts(request: Request):
 @authenticated
 async def approve_my_pending_bridge_post(request: Request, confirmation_id: uuid.UUID):
     uid = caller_user_id(request)
-    body = request.json or {}
+    body = parse_json_object(request)
     reject = bool(body.get("reject", False))
     now = _utcnow()
 
@@ -425,7 +426,7 @@ async def claim_bridge_onboarding(request: Request):
     uid = caller_user_id(request)
     if uid is None:
         raise ApiError(401, "Authentication required.")
-    body = request.json or {}
+    body = parse_json_object(request)
     async with request.app.ctx.db() as session:
         user = await session.get(User, uid)
         if user is None or user.disabled_at is not None:

@@ -27,10 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session
 
 import neos_agent.db.course_models  # noqa: F401 — registers quizzes, which quiz_assignments references
+from neos_agent.api.auth import auth_api_bp
 from neos_agent.api.errors import ApiError, get_scoped_or_404, register_api_errors
 from neos_agent.api.guards import authenticated, caller_in, reachable_ecosystem_ids
 from neos_agent.api.helpers import get_ecosystem_ids, parse_body, parse_pagination
+from neos_agent.api.node_admin import node_admin_api_bp
 from neos_agent.api.notifications import notifications_api_bp
+from neos_agent.api.teams import teams_api_bp
 from neos_agent.api.policy import (
     assignable_roles,
     can_assign_role,
@@ -205,6 +208,9 @@ def _probe_app(session_factory) -> Sanic:
 
     app.blueprint(probe_bp)
     app.blueprint(notifications_api_bp)
+    app.blueprint(node_admin_api_bp)
+    app.blueprint(teams_api_bp)
+    app.blueprint(auth_api_bp)
     return app
 
 
@@ -736,5 +742,66 @@ def test_api_handlers_never_interpolate_raw_exceptions_in_invalid_request_respon
                         elif isinstance(sub, ast.Return) and isinstance(sub.value, ast.Call):
                             if _is_json_call(sub.value.func) and _references_any(sub.value, tainted):
                                 offenders.append(f"{py_file.name}:L{sub.lineno} json response exposes broad {node.name}")
+
+    assert offenders == []
+
+
+@pytest.mark.parametrize("bad_payload, expected_error", [
+    ("{not-json", "Invalid JSON payload"),
+    ("[]", "JSON object required"),
+    ("123", "JSON object required"),
+])
+async def test_node_admin_audited_handlers_return_400_not_500_on_bad_json(probe, bad_payload, expected_error):
+    _, response = await probe.app.asgi_client.post(
+        "/api/v1/node-admin/inspect",
+        content=bad_payload,
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert response.status == 400
+    assert response.json == {"error": expected_error}
+
+
+@pytest.mark.parametrize("bad_payload", ["123", "[]", '"hello"'])
+async def test_team_join_and_auth_login_reject_non_object_json_with_400(probe, bad_payload):
+    _, team_resp = await probe.app.asgi_client.post(
+        f"/api/v1/teams/{uuid.uuid4()}/join",
+        content=bad_payload,
+        headers={"content-type": "application/json", "x-test-as": "ada"},
+    )
+    assert team_resp.status == 400
+    assert team_resp.json == {"error": "JSON object required"}
+
+    _, login_resp = await probe.app.asgi_client.post(
+        "/api/v1/auth/login",
+        content=bad_payload,
+        headers={"content-type": "application/json"},
+    )
+    assert login_resp.status == 400
+    assert login_resp.json == {"error": "JSON object required"}
+
+
+def test_api_handlers_never_use_unguarded_request_json_or_empty_dict():
+    api_dir = pathlib.Path(__file__).resolve().parents[1] / "src" / "neos_agent" / "api"
+    offenders: list[str] = []
+
+    def _is_request_json(expr: ast.expr) -> bool:
+        return (
+            isinstance(expr, ast.Attribute)
+            and isinstance(expr.value, ast.Name)
+            and expr.value.id == "request"
+            and expr.attr == "json"
+        )
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+                has_req = any(_is_request_json(val) for val in node.values)
+                has_empty_dict = any(isinstance(val, ast.Dict) and len(val.keys) == 0 for val in node.values)
+                if has_req and has_empty_dict:
+                    offenders.append(f"{py_file.name}:L{node.lineno} unguarded `request.json or {{}}`")
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "set":
+                if len(node.args) == 1 and _is_request_json(node.args[0]):
+                    offenders.append(f"{py_file.name}:L{node.lineno} unguarded `set(request.json)`")
 
     assert offenders == []

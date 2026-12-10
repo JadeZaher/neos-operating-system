@@ -11,6 +11,7 @@ import logging
 from sanic import Blueprint, json
 from sanic.request import Request
 
+from neos_agent.api.helpers import parse_json_object
 from neos_agent.services.bridge_link import (
     BridgeRefused,
     authenticate_bridge_link,
@@ -114,7 +115,7 @@ async def create_onboarding_handoff(request: Request):
 @rooms_api_bp.post("/pair")
 async def redeem_room_pair_code(request: Request):
     """POST /api/v1/rooms/pair -- Redeem a member's short-lived pairing code for a zero-PII `room_actor_ref`."""
-    body = request.json or {}
+    body = parse_json_object(request)
     async with request.app.ctx.db() as session:
         try:
             link = await authenticate_bridge_link(session, request.headers.get("authorization"))

@@ -12,7 +12,6 @@ import logging
 import re
 import uuid
 import datetime as _dt
-from pydantic import ValidationError
 from sanic import Blueprint, json
 from sanic.request import Request
 from sqlalchemy import delete as sa_delete, select, or_, and_, func
@@ -33,7 +32,7 @@ from neos_agent.db.models import Domain, Member, QuizAssignment, Team
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import GLOBAL_QUIZ_ADMINS_ONLY, QUIZ_STEWARDS_ONLY, caller_in, caller_user_id, quiz_steward_or_error
 from neos_agent.services.join_gates import activate_if_ready, completion_questions, quiz_attempt_complete, quiz_fingerprint, quiz_questions, same_answer_value, verify_quiz_completion
-from neos_agent.api.helpers import require_auth, require_auth_user, get_ecosystem_ids, get_authorized_ecosystem_ids, parse_pagination
+from neos_agent.api.helpers import require_auth, require_auth_user, get_ecosystem_ids, get_authorized_ecosystem_ids, parse_body, parse_pagination
 from neos_agent.api.policy import can_manage_onboarding
 
 logger = logging.getLogger(__name__)
@@ -329,10 +328,7 @@ async def create_quiz(request: Request):
     if err:
         return err
 
-    try:
-        body = QuizCreateRequest.model_validate(request.json or {})
-    except ValidationError:
-        return json({"error": "Invalid quiz request"}, status=400)
+    body = parse_body(request, QuizCreateRequest, error_message="Invalid quiz request")
 
     async with request.app.ctx.db() as session:
         author = await quiz_steward_or_error(session, request, body.ecosystem_id, creating=True)
@@ -381,10 +377,7 @@ async def update_quiz(request: Request, quiz_id: str):
     if err:
         return err
 
-    try:
-        body = QuizUpdateRequest.model_validate(request.json or {})
-    except ValidationError:
-        return json({"error": "Invalid quiz request"}, status=400)
+    body = parse_body(request, QuizUpdateRequest, error_message="Invalid quiz request")
 
     async with request.app.ctx.db() as session:
         quiz = await _stewarded_quiz(session, request, quiz_id, for_update=True)  # FX-Onboard A2
@@ -524,10 +517,7 @@ async def submit_quiz(request: Request, quiz_id: str):
     except ValueError:
         return json({"error": "Invalid quiz ID"}, status=400)
 
-    try:
-        body = QuizSubmitRequest.model_validate(request.json or {})
-    except ValidationError:
-        return json({"error": "Invalid quiz submission"}, status=400)
+    body = parse_body(request, QuizSubmitRequest, error_message="Invalid quiz submission")
 
     async with request.app.ctx.db() as session:
         quiz_row = await session.execute(select(Quiz).where(Quiz.id == qid).with_for_update())
