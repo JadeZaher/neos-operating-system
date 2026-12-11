@@ -419,6 +419,7 @@ async def stage_webhook_deliveries(
 
     stmt = select(OutboundWebhook).where(
         OutboundWebhook.active.is_(True),
+        OutboundWebhook.revoked_by_admin_at.is_(None),
         OutboundWebhook.scope == scope,
     )
     if scope == "personal":

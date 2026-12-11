@@ -184,3 +184,26 @@ async def test_vapid_public_key_endpoint_requires_auth_and_reports_readiness():
         "public_key": "BPublicKeyValueForBrowserSubscribe",
         "enabled": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_notify_members_skips_admin_revoked_subscriptions_but_delivers_to_normal_rows(seeded_db):
+    from datetime import datetime
+    from neos_agent.db.models import PushSubscription
+    from tests.conftest import ECO_ID, MEMBER_STEWARD_ID, MEMBER_BUILDER_ID
+
+    def _sub(member_id, tag, revoked_at=None):
+        return PushSubscription(
+            member_id=member_id, endpoint=f"https://fcm.googleapis.com/fcm/send/{tag}",
+            p256dh_key=_VALID_P256DH, auth_key=_VALID_AUTH, enabled=True,
+            notification_types=None, revoked_by_admin_at=revoked_at,
+        )
+
+    seeded_db.add_all([_sub(MEMBER_STEWARD_ID, "normal"), _sub(MEMBER_BUILDER_ID, "revoked", datetime(2026, 1, 1))])
+    await seeded_db.commit()
+
+    with patch.object(push_service, "send_push_notification", new_callable=AsyncMock, return_value=True) as mock_send:
+        sent = await push_service.notify_members(seeded_db, ECO_ID, "consent_rounds", "t", "b", settings=SimpleNamespace())
+
+    assert sent == 1
+    assert [c.kwargs["endpoint"] for c in mock_send.await_args_list] == ["https://fcm.googleapis.com/fcm/send/normal"]

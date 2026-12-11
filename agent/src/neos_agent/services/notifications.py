@@ -117,6 +117,7 @@ async def notify_members(
         .where(
             Member.ecosystem_id == ecosystem_id,
             PushSubscription.enabled.is_(True),
+            PushSubscription.revoked_by_admin_at.is_(None),
         )
     )
     subscriptions = result.scalars().all()

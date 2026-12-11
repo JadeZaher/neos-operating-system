@@ -806,3 +806,109 @@ async def test_owner_cannot_resubscribe_push_after_node_admin_revoke(webhook_env
     assert again.status == 403
     async with webhook_env.db() as session:
         assert (await session.scalar(select(PushSubscription))).enabled is False
+
+
+async def test_mcp_list_outbound_webhooks_hides_ecosystem_hook_of_demoted_steward(webhook_env, monkeypatch):
+    monkeypatch.setattr(mcp_server, "_db", lambda: webhook_env.db)
+    steward_uid = webhook_env.users["steward"]
+
+    async def fake_caller(ctx):
+        return mcp_server.Caller(user=User(id=steward_uid, display_name="Amara"), token=None)
+
+    monkeypatch.setattr(mcp_server, "_caller", fake_caller)
+    async with webhook_env.db() as session:
+        for name, scope, eco in (("Personal", "personal", None), ("Eco", "ecosystem", webhook_env.eco_id)):
+            session.add(OutboundWebhook(
+                id=uuid.uuid4(), owner_user_id=steward_uid, scope=scope, ecosystem_id=eco, name=name,
+                target_url="https://hooks.example/x", signing_secret_enc="enc", secret_prefix="whsec_x",
+                event_types=["automation.triggered"], active=True,
+            ))
+        await session.commit()
+
+    assert {h["name"] for h in await mcp_server.list_outbound_webhooks(ctx=None)} == {"Personal", "Eco"}
+
+    async with webhook_env.db() as session:
+        member = await session.scalar(select(Member).where(
+            Member.ecosystem_id == webhook_env.eco_id, Member.user_id == steward_uid))
+        member.role = "user"
+        await session.commit()
+
+    assert {h["name"] for h in await mcp_server.list_outbound_webhooks(ctx=None)} == {"Personal"}
+
+
+async def _admin_revoke(webhook_env, resource_type, resource_id):
+    from neos_agent.api.schemas.node_admin import SupportCommandRequest
+    from neos_agent.db.models import NodeAdmin
+    from neos_agent.services.node_admin import execute_command, inspect_resource
+
+    admin_uid = webhook_env.users["steward"]
+    async with webhook_env.db() as session:
+        if await session.get(NodeAdmin, admin_uid) is None:
+            session.add(NodeAdmin(user_id=admin_uid, active=True))
+            await session.commit()
+    inspected = await inspect_resource(webhook_env.db, admin_uid, resource_type, resource_id, "Access management")
+    await execute_command(
+        webhook_env.db, admin_uid,
+        SupportCommandRequest(
+            resource_type=resource_type, action="revoke", reason="Access management",
+            resource_id=resource_id, expected_version=inspected["resource"]["version"],
+        ),
+    )
+
+
+@pytest.mark.parametrize("method,suffix,body", [
+    ("patch", "", {"active": True}),
+    ("post", "/rotate-secret", None),
+])
+async def test_admin_revoked_webhook_refuses_every_owner_revive_path(webhook_env, monkeypatch, method, suffix, body):
+    monkeypatch.setattr(svc, "validate_webhook_target", lambda url, **kw: _async_return(url))
+    hook_id = await _create_hook(webhook_env, "member")
+    await _admin_revoke(webhook_env, "outbound_webhooks", uuid.UUID(hook_id))
+    async with webhook_env.db() as session:
+        before = (await session.get(OutboundWebhook, uuid.UUID(hook_id))).signing_secret_enc
+
+    kwargs = {"headers": {"x-test-as": "member", **_JSON_WRITE}}
+    if body is not None:
+        kwargs["json"] = body
+    _, resp = await getattr(webhook_env.app.asgi_client, method)(f"/api/v1/webhooks/{hook_id}{suffix}", **kwargs)
+
+    assert resp.status == 403 and "node administrator" in resp.json["error"]
+    async with webhook_env.db() as session:
+        row = await session.get(OutboundWebhook, uuid.UUID(hook_id))
+        assert row.active is False and row.revoked_by_admin_at is not None
+        assert row.signing_secret_enc == before
+
+
+async def test_revoked_webhook_is_never_staged_even_if_active_flag_is_forced(webhook_env, monkeypatch):
+    monkeypatch.setattr(svc, "validate_webhook_target", lambda url, **kw: _async_return(url))
+    hook_id = uuid.UUID(await _create_hook(webhook_env, "member", event_types=["automation.triggered"]))
+    await _admin_revoke(webhook_env, "outbound_webhooks", hook_id)
+    async with webhook_env.db() as session:
+        (await session.get(OutboundWebhook, hook_id)).active = True  # simulates a revive that slipped past an API guard
+        await session.commit()
+        await svc.stage_webhook_deliveries(
+            session, scope="personal", event_id="evt-revoked", event_type="automation.triggered",
+            payload={"event": "automation.triggered"}, owner_user_id=webhook_env.users["member"],
+        )
+        await session.commit()
+        assert (await session.scalars(select(OutboundWebhookDelivery))).all() == []
+
+
+@pytest.mark.parametrize("env,key,should_fail", [
+    ("production", "", True),
+    ("production", "short-key-under-32-bytes", True),
+    ("production", "k" * 32, False),
+    ("development", "", False),
+])
+def test_config_webhook_secret_key_is_enforced_only_in_production(monkeypatch, env, key, should_fail):
+    from neos_agent.config import Settings
+
+    monkeypatch.setenv("NEOS_ENV", env)
+    monkeypatch.setenv("SESSION_SECRET", "s" * 40)
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+    monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
+    if should_fail:
+        with pytest.raises(ValueError, match="WEBHOOK_SECRET_KEY"):
+            Settings(_env_file=None)
+    else:
+        assert Settings(_env_file=None).WEBHOOK_SECRET_KEY == key
