@@ -74,7 +74,7 @@ EVIDENCE = frozenset({
 })
 SECURITY = frozenset({
     "auth_sessions", "auth_challenges", "agent_tokens", "push_subscriptions",
-    "calendar_feed_tokens", "user_device_keys", "user_external_identities",
+    "outbound_webhooks", "calendar_feed_tokens", "user_device_keys", "user_external_identities",
 })
 INTERNAL = frozenset({"node_admins", "node_admin_actions", "node_admin_snapshots", "ecosystem_admins"})
 INTERNAL = INTERNAL | {"orientation_chat_sessions", "matching_consents", "ecosystem_matching_profiles", "matching_answers", "matching_assessments"}
@@ -82,6 +82,7 @@ INTERNAL = INTERNAL | {
     "engagement_preferences", "engagement_subscriptions", "engagement_events", "engagement_inbox_items",
     "notification_contacts", "notification_challenges", "engagement_push_devices", "notification_deliveries",
     "notification_consumptions", "notification_webhook_receipts", "notification_rate_limits",
+    "outbound_webhook_deliveries",
 }
 INTERNAL = INTERNAL | {
     "ecosystem_bridge_links", "member_bridge_links", "bridge_draft_confirmations",
@@ -93,7 +94,8 @@ INTERNAL = INTERNAL | {
 SECRET_FIELDS = frozenset({
     "password_hash", "phone", "oauth_id", "share_token", "token_hash", "token", "challenge", "challenge_text",
     "endpoint", "p256dh", "p256dh_key", "auth_key", "auth", "keys", "subscription", "subscription_json",
-    "secret", "session_id", "auth_session_id", "ip_address", "user_agent", "cookie", "access_token",
+    "secret", "signing_secret_enc", "target_url", "claim_token",
+    "session_id", "auth_session_id", "ip_address", "user_agent", "cookie", "access_token",
     "refresh_token", "inbound_token_hash", "outbound_signing_secret", "pair_code_hash", "encrypted_bridge_key",
     "pin_hash", "azoa_api_key", "linkage_signature", "stepup_envelope_json",
 })

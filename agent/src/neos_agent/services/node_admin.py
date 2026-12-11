@@ -135,7 +135,14 @@ def resource_key(spec, value):
 def serialize_resource(spec, row, *, listing=False):
     names = catalog_entry(spec)["listing_fields"] if listing else [c.name for c in spec.model.__table__.columns if c.name not in SECRET_FIELDS]
     if spec.category == "security":
-        names = [name for name in names if name in {"id", "user_id", "member_id", "label", "expires_at", "revoked_at", "enabled", "created_at", "last_used_at"}]
+        names = [
+            name for name in names
+            if name in {
+                "id", "user_id", "member_id", "owner_user_id", "ecosystem_id", "scope",
+                "name", "label", "active", "expires_at", "revoked_at", "enabled",
+                "created_at", "last_used_at",
+            }
+        ]
     result = {name: json_value(getattr(row, name)) for name in names}
     primary = next(iter(spec.model.__table__.primary_key.columns))
     result["id"] = str(getattr(row, primary.name))
@@ -462,6 +469,8 @@ async def execute_command(factory, user_id, data, *, source="ui", correlation_id
                 row.revoked_at = now()
             elif key == "push_subscriptions":
                 row.enabled = False
+            elif key == "outbound_webhooks":
+                row.active = False
             elif key == "auth_sessions":
                 row.expires_at = now()
             elif key == "auth_challenges":

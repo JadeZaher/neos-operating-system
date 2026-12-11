@@ -282,6 +282,8 @@ def test_catalog_inventory_and_feature_families_have_real_repairs():
         assert set(resources[family].actions) - {"inspect"}, family
     assert "password_hash" not in resources["users"].editable
     assert resources["agent_tokens"].actions == ["revoke"]
+    assert resources["outbound_webhooks"].actions == ["revoke"]
+    assert "outbound_webhook_deliveries" in INTERNAL
 
 
 def test_public_support_paths_are_get_only_and_exact():
@@ -488,3 +490,60 @@ async def test_node_support_journey_authoring_uses_same_forward_route_validation
         await execute_command(support.factory, support.owner, command("journey_maps", "create", organization_id=support.org,
             values={"title": "Invalid", "slug": "invalid-path", "content_sequence": [{"type": "choice", "choices": [{"value": "learn"}], "choice_routes": {"learn": 0}}]}))
     assert refusal.value.status == 400
+
+
+async def test_outbound_webhook_revocation_redacts_secrets_and_disables_without_deleting(support):
+    from neos_agent.db.models.webhooks import OutboundWebhook, OutboundWebhookDelivery
+    from neos_agent.services.node_admin_catalog import catalog_entry
+
+    entry = catalog_entry(registry()["outbound_webhooks"])
+    entry_field_names = {f["name"] for f in entry["fields"]}
+    assert "signing_secret_enc" not in entry_field_names
+    assert "target_url" not in entry_field_names
+
+    async with support.factory() as session:
+        hook = OutboundWebhook(
+            owner_user_id=support.plain,
+            scope="ecosystem",
+            ecosystem_id=support.org,
+            name="Ops alert hook",
+            target_url="https://hooks.example.com/secret-token-xyz",
+            signing_secret_enc="v1.enc-secret-xyz",
+            secret_prefix="whsec_abc",
+            event_types=["proposal.created"],
+            active=True,
+        )
+        session.add(hook)
+        await session.flush()
+        delivery = OutboundWebhookDelivery(
+            webhook_id=hook.id,
+            event_id="evt-1",
+            event_type="proposal.created",
+            payload_json="{}",
+            status="delivered",
+        )
+        session.add(delivery)
+        await session.commit()
+        hook_id, delivery_id = hook.id, delivery.id
+
+    inspected = await inspect_resource(support.factory, support.owner, "outbound_webhooks", hook_id, "Access management")
+    assert inspected["resource"]["active"] is True
+    assert inspected["resource"]["name"] == "Ops alert hook"
+    inspected_json = json.dumps(inspected)
+    for forbidden in ("signing_secret_enc", "target_url", "enc-secret-xyz", "secret-token-xyz", "whsec_abc"):
+        assert forbidden not in inspected_json
+
+    await execute_command(
+        support.factory,
+        support.owner,
+        command("outbound_webhooks", "revoke", resource_id=hook_id, expected_version=inspected["resource"]["version"], reason="Access management"),
+    )
+
+    async with support.factory() as session:
+        persisted_hook = await session.get(OutboundWebhook, hook_id)
+        persisted_delivery = await session.get(OutboundWebhookDelivery, delivery_id)
+        assert persisted_hook is not None and persisted_hook.active is False
+        assert persisted_delivery is not None
+        audit_json = json.dumps([serialize_audit(row) for row in (await session.scalars(select(NodeAdminAction))).all()])
+        assert "enc-secret-xyz" not in audit_json
+        assert "secret-token-xyz" not in audit_json
