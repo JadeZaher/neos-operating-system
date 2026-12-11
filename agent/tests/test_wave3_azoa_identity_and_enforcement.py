@@ -285,7 +285,7 @@ async def test_anonymous_did_user_links_azoa_s256_pkce_without_email_and_unlinks
         # Step 1: Initiate in-place AZOA link
         _, link_init = await app.asgi_client.post(
             "/api/v1/auth/oauth/azoa/link",
-            cookies={"neos_session": session_cookie},
+            headers={"cookie": f"neos_session={session_cookie}"},
         )
         assert link_init.status_code == 200
         assert link_init.json["mode"] == "link"
@@ -335,7 +335,7 @@ async def test_anonymous_did_user_links_azoa_s256_pkce_without_email_and_unlinks
         ):
             _, cb_resp = await app.asgi_client.get(
                 "/api/v1/auth/oauth/azoa/callback?" + urlencode({"code": "auth-code-1", "state": state}),
-                cookies={OAUTH_TX_COOKIE: tx_cookie},
+                headers={"cookie": f"{OAUTH_TX_COOKIE}={tx_cookie}"},
                 follow_redirects=False,
             )
 
@@ -367,7 +367,7 @@ async def test_anonymous_did_user_links_azoa_s256_pkce_without_email_and_unlinks
         # Step 3: Cleanly unlink back to Tier 0 without locking user out
         _, unlink_resp = await app.asgi_client.delete(
             "/api/v1/auth/oauth/azoa/link",
-            cookies={"neos_session": session_cookie},
+            headers={"cookie": f"neos_session={session_cookie}"},
         )
         assert unlink_resp.status_code == 200
         assert unlink_resp.json["unlinked"] is True
@@ -424,7 +424,7 @@ async def test_anonymous_did_user_links_azoa_s256_pkce_without_email_and_unlinks
         ):
             _, login_cb = await app.asgi_client.get(
                 "/api/v1/auth/oauth/azoa/callback?" + urlencode({"code": "auth-code-2", "state": login_state}),
-                cookies={OAUTH_TX_COOKIE: login_tx},
+                headers={"cookie": f"{OAUTH_TX_COOKIE}={login_tx}"},
                 follow_redirects=False,
             )
         assert login_cb.status_code == 302
@@ -652,7 +652,7 @@ async def test_tier0_skipped_unlinked_then_tier1_replay_and_applied_effect():
         _, pref_resp = await app.asgi_client.put(
             "/api/v1/azoa/me/preference",
             json={"ecosystem_id": str(eco_id), "opt_in": True},
-            cookies={"neos_session": session_cookie},
+            headers={"cookie": f"neos_session={session_cookie}"},
         )
         assert pref_resp.status_code == 200
         assert pref_resp.json["opted_in"] is True
@@ -661,7 +661,7 @@ async def test_tier0_skipped_unlinked_then_tier1_replay_and_applied_effect():
         _, replay_resp = await app.asgi_client.post(
             "/api/v1/azoa/me/replay-pending",
             json={"ecosystem_id": str(eco_id)},
-            cookies={"neos_session": session_cookie},
+            headers={"cookie": f"neos_session={session_cookie}"},
         )
         assert replay_resp.status_code == 200
         assert replay_resp.json["replayed_count"] == 1
@@ -670,7 +670,7 @@ async def test_tier0_skipped_unlinked_then_tier1_replay_and_applied_effect():
         _, replay_again = await app.asgi_client.post(
             "/api/v1/azoa/me/replay-pending",
             json={"ecosystem_id": str(eco_id)},
-            cookies={"neos_session": session_cookie},
+            headers={"cookie": f"neos_session={session_cookie}"},
         )
         assert replay_again.json["replayed_count"] == 0
 
@@ -883,7 +883,7 @@ async def test_azoa_approve_v2_stepup_gate_verifies_keyset_and_wysiwys_digest():
                 "required_algorithms": ["ES256"],
                 "expected_audience": "neos-node",
             },
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert bypass_resp.status_code == 422
         assert bypass_resp.json["reason"] == "KEYSET_MISMATCH"
@@ -894,7 +894,7 @@ async def test_azoa_approve_v2_stepup_gate_verifies_keyset_and_wysiwys_digest():
         _, bad_resp = await app.asgi_client.post(
             f"/api/v1/azoa/outbox/{outbox_id}/stepup",
             json={"envelope": tampered},
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert bad_resp.status_code == 422
         assert bad_resp.json["reason"] == "KEYSET_MISMATCH"
@@ -903,7 +903,7 @@ async def test_azoa_approve_v2_stepup_gate_verifies_keyset_and_wysiwys_digest():
         _, ok_resp = await app.asgi_client.post(
             f"/api/v1/azoa/outbox/{outbox_id}/stepup",
             json={"envelope": valid_envelope},
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert ok_resp.status_code == 200
         assert ok_resp.json["released"] is True
@@ -1248,14 +1248,14 @@ async def test_cross_tenant_binding_rejected_decision_record_id_populated_and_al
         _, cross_agr = await app.asgi_client.post(
             f"/api/v1/azoa/ecosystems/{eco_a_id}/bindings",
             json={"agreement_id": str(agr_b_id), "binding_type": "escrow_hold"},
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert cross_agr.status_code == 404
 
         _, cross_prop = await app.asgi_client.post(
             f"/api/v1/azoa/ecosystems/{eco_a_id}/bindings",
             json={"proposal_id": str(prop_b_id), "binding_type": "workflow_signal"},
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert cross_prop.status_code == 404
 
@@ -1269,7 +1269,7 @@ async def test_cross_tenant_binding_rejected_decision_record_id_populated_and_al
                 "config_json": {"amount": 250, "currency": "USD"},
                 "require_stepup": True,
             },
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert ok_bind.status_code == 201
         binding_id = uuid.UUID(ok_bind.json["id"])
@@ -1324,7 +1324,7 @@ async def test_cross_tenant_binding_rejected_decision_record_id_populated_and_al
         _, downgrade_resp = await app.asgi_client.post(
             f"/api/v1/azoa/outbox/{outbox_id}/stepup",
             json={"envelope": env, "required_algorithms": ["ES256"]},
-            cookies={"neos_session": steward_cookie},
+            headers={"cookie": f"neos_session={steward_cookie}"},
         )
         assert downgrade_resp.status_code == 422
         assert downgrade_resp.json["reason"] == "POLICY_UNMET:ML-DSA-65"

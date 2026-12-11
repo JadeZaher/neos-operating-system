@@ -29,6 +29,11 @@ ALTERNATE_FRONTEND_ORIGIN = "https://neos.primusneo.com"
 OAUTH_TRANSACTION_COOKIE = "neos_oauth_transaction"
 
 
+def _cookie_hdr(cookies: dict[str, str]) -> dict[str, str]:
+    """Serialize a cookie mapping into an HTTP Cookie header."""
+    return {"cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("available", [True, False])
 async def test_oauth_preserves_selected_community_and_rechecks_availability(available):
@@ -51,7 +56,7 @@ async def test_oauth_preserves_selected_community_and_rechecks_availability(avai
         exchange.return_value = FAKE_GOOGLE_USER
         _, response = await app.asgi_client.get(
             "/api/v1/auth/oauth/google/callback?" + urlencode({"code": "fixture", "state": state}),
-            cookies={OAUTH_TRANSACTION_COOKIE: state}, follow_redirects=False)
+            headers={"cookie": f"{OAUTH_TRANSACTION_COOKIE}={state}"}, follow_redirects=False)
     assert response.status_code == 302
     async with sf() as session:
         if available:
@@ -323,7 +328,7 @@ async def test_oauth_callback_redirects_to_state_frontend():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         _, response = await app.asgi_client.get(
             f"/api/v1/auth/oauth/google/callback?{query}",
-            cookies={OAUTH_TRANSACTION_COOKIE: state},
+            headers={"cookie": f"{OAUTH_TRANSACTION_COOKIE}={state}"},
             follow_redirects=False,
         )
 
@@ -350,7 +355,7 @@ async def test_oauth_callback_rejects_invalid_state_before_exchange():
     ) as mock_exchange:
         _, response = await app.asgi_client.get(
             f"/api/v1/auth/oauth/google/callback?{query}",
-            cookies={OAUTH_TRANSACTION_COOKIE: "invalid.state"},
+            headers={"cookie": f"{OAUTH_TRANSACTION_COOKIE}=invalid.state"},
             follow_redirects=False,
         )
 
@@ -383,7 +388,7 @@ async def test_oauth_callback_rejects_missing_state():
     ) as mock_exchange:
         _, response = await app.asgi_client.get(
             "/api/v1/auth/oauth/google/callback?code=test-auth-code",
-            cookies={OAUTH_TRANSACTION_COOKIE: cookie_state},
+            headers={"cookie": f"{OAUTH_TRANSACTION_COOKIE}={cookie_state}"},
             follow_redirects=False,
         )
 
@@ -438,7 +443,7 @@ async def test_oauth_callback_returns_302_with_cookie():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         _, response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -474,7 +479,7 @@ async def test_oauth_callback_cookie_is_valid():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         _, response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -517,7 +522,7 @@ async def test_oauth_cookie_works_with_auth_me():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         _, callback_response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -537,7 +542,7 @@ async def test_oauth_cookie_works_with_auth_me():
     # Step 2: Use that cookie to call /auth/me
     _, me_response = await app.asgi_client.get(
         "/api/v1/auth/me",
-        cookies={"neos_session": cookie_value},
+        headers={"cookie": f"neos_session={cookie_value}"},
     )
 
     assert me_response.status_code == 200, (
@@ -564,7 +569,7 @@ async def test_oauth_linkedin_callback_works():
         mock_exchange.return_value = FAKE_LINKEDIN_USER
         _, response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -588,7 +593,7 @@ async def test_oauth_callback_error_param_redirects_to_login():
 
     _, response = await app.asgi_client.get(
         callback_path,
-        cookies=callback_cookies,
+        headers=_cookie_hdr(callback_cookies),
         follow_redirects=False,
     )
 
@@ -614,7 +619,7 @@ async def test_oauth_callback_no_code_redirects_to_login():
 
     _, response = await app.asgi_client.get(
         callback_path,
-        cookies=callback_cookies,
+        headers=_cookie_hdr(callback_cookies),
         follow_redirects=False,
     )
 
@@ -640,7 +645,7 @@ async def test_oauth_callback_exchange_failure_redirects():
         mock_exchange.return_value = None  # exchange failed
         _, response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -672,7 +677,7 @@ async def test_auth_me_with_bad_cookie_returns_401():
 
     _, response = await app.asgi_client.get(
         "/api/v1/auth/me",
-        cookies={"neos_session": "garbage:value"},
+        headers={"cookie": "neos_session=garbage:value"},
     )
     assert response.status_code == 401
 
@@ -697,7 +702,7 @@ async def test_password_login_cookie_works_with_auth_me():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 
@@ -738,7 +743,7 @@ async def test_password_login_cookie_works_with_auth_me():
     # Use it with /auth/me
     _, me_response = await app.asgi_client.get(
         "/api/v1/auth/me",
-        cookies={"neos_session": cookie_value},
+        headers={"cookie": f"neos_session={cookie_value}"},
     )
 
     assert me_response.status_code == 200, (
@@ -766,7 +771,7 @@ async def test_redirect_vs_json_cookie_format():
         mock_exchange.return_value = FAKE_GOOGLE_USER
         _, oauth_response = await app.asgi_client.get(
             callback_path,
-            cookies=callback_cookies,
+            headers=_cookie_hdr(callback_cookies),
             follow_redirects=False,
         )
 

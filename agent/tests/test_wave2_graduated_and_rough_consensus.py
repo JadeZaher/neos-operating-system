@@ -171,7 +171,7 @@ async def _mint_cookie(session_factory, user_id: uuid.UUID) -> dict[str, str]:
             expires_at=_dt.datetime.now(_dt.UTC) + _dt.timedelta(hours=24),
         ))
         await db.commit()
-    return {"neos_session": make_session_cookie(str(sid), TEST_SESSION_SECRET)}
+    return {"cookie": f"neos_session={make_session_cookie(str(sid), TEST_SESSION_SECRET)}"}
 
 
 async def _seed_ecosystem_members(session_factory, *, lock_direct_edits: bool = False):
@@ -330,7 +330,7 @@ async def test_tier_minus_1_to_tier_0_claim_and_backup_device_key_login(wave2_ap
     primary_key_id = resp_claim.json["device_key"]["id"]
     assert resp_claim.json["journey"]["claimed_by_user_id"] == user_id
     assert "neos_session" in resp_claim.cookies
-    session_cookies = {"neos_session": resp_claim.cookies["neos_session"]}
+    session_cookies = {"cookie": f"neos_session={resp_claim.cookies['neos_session']}"}
 
     # Link a 2nd backup device key with KeyLinkageAttestation (prev_key_digest signed by primary key)
     prev_digest = key_digest(primary_did)
@@ -347,7 +347,7 @@ async def test_tier_minus_1_to_tier_0_claim_and_backup_device_key_login(wave2_ap
             "new_key_proof_signature": new_key_proof,
             "label": "Phone Backup Ed25519",
         },
-        cookies=session_cookies,
+        headers=session_cookies,
     )
     assert resp_link.status == 201
     assert resp_link.json["device_key"]["prev_key_digest"] == prev_digest
@@ -369,7 +369,7 @@ async def test_tier_minus_1_to_tier_0_claim_and_backup_device_key_login(wave2_ap
     # Revoke primary key (allowed because backup key exists), then confirm revoked primary cannot log in
     _, resp_rev = await app.asgi_client.delete(
         f"/api/v1/journey-device/keys/{primary_key_id}",
-        cookies={"neos_session": resp_login.cookies["neos_session"]},
+        headers={"cookie": f"neos_session={resp_login.cookies['neos_session']}"},
     )
     assert resp_rev.status == 200
     assert resp_rev.json["device_key"]["revoked_at"] is not None
@@ -396,7 +396,7 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
     # On-demand seeding of built-in 7-question "genesis-plan" template
     _, resp_tpls = await app.asgi_client.get(
         f"/api/v1/proposals/templates?ecosystem_id={eco_id}",
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert resp_tpls.status == 200
     assert len(resp_tpls.json["items"]) == 1
@@ -411,7 +411,7 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
         "title": "Incomplete Genesis Proposal",
         "template_id": genesis["id"],
         "template_answers": {"problem_or_opportunity": "Need shared hours"},
-    }, cookies=cookies["author"])
+    }, headers=cookies["author"])
     assert resp_missing.status == 400
     assert "missing_fields" in resp_missing.json
 
@@ -433,7 +433,7 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
         "rationale": "Avoids delivery bottlenecks.",
         "template_id": genesis["id"],
         "template_answers": full_answers,
-    }, cookies=cookies["author"])
+    }, headers=cookies["author"])
     assert resp_prop.status == 201
     prop_id = resp_prop.json["id"]
 
@@ -445,16 +445,16 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
         await db.commit()
 
     # Non-author cannot see quarantined room draft in GET list or detail (404)
-    _, resp_other_get = await app.asgi_client.get(f"/api/v1/proposals/{prop_id}", cookies=cookies["steward_a"])
+    _, resp_other_get = await app.asgi_client.get(f"/api/v1/proposals/{prop_id}", headers=cookies["steward_a"])
     assert resp_other_get.status == 404
-    _, resp_other_list = await app.asgi_client.get("/api/v1/proposals", cookies=cookies["steward_a"])
+    _, resp_other_list = await app.asgi_client.get("/api/v1/proposals", headers=cookies["steward_a"])
     assert all(item["id"] != prop_id for item in resp_other_list.json["items"])
 
     # Author CAN see it and open it for advice (which stamps room_accepted_at)
     _, resp_open = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/status",
         json={"status": "advice"},
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert resp_open.status == 200
     assert resp_open.json["room_accepted_at"] is not None
@@ -467,7 +467,7 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
             "proposed_change": "Reserve 07:00-08:30 for deliveries.",
             "rationale": "Preserves early breakfast prep while clearing the loading dock.",
         },
-        cookies=cookies["member_e"],
+        headers=cookies["member_e"],
     )
     assert resp_alt.status == 201
     alt_id = resp_alt.json["id"]
@@ -475,7 +475,7 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
     _, resp_alt_patch = await app.asgi_client.patch(
         f"/api/v1/proposals/{prop_id}/alternatives/{alt_id}",
         json={"status": "integrated"},
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert resp_alt_patch.status == 200
     assert resp_alt_patch.json["status"] == "integrated"
@@ -484,14 +484,14 @@ async def test_templates_room_quarantine_alternatives_and_humming(wave2_app):
     _, resp_hum = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/temperature",
         json={"signal": "strong_support", "note": "Feels workable"},
-        cookies=cookies["member_e"],
+        headers=cookies["member_e"],
     )
     assert resp_hum.status == 201
     assert resp_hum.json["informational_only"] is True
 
     _, resp_hum_get = await app.asgi_client.get(
         f"/api/v1/proposals/{prop_id}/temperature",
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert resp_hum_get.status == 200
     assert resp_hum_get.json["counts"]["strong_support"] == 1
@@ -524,24 +524,24 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
             "test_cases": [],
             "rough_consensus_confirm_hours": 48,
         },
-    }, cookies=cookies["author"])
+    }, headers=cookies["author"])
     assert resp_create.status == 201
     prop_id = resp_create.json["id"]
 
     # Move draft -> advice -> consent
-    _, r1 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/status", json={"status": "advice"}, cookies=cookies["author"])
+    _, r1 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/status", json={"status": "advice"}, headers=cookies["author"])
     assert r1.status == 200
-    _, r2 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/status", json={"status": "consent"}, cookies=cookies["author"])
+    _, r2 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/status", json={"status": "consent"}, headers=cookies["author"])
     assert r2.status == 200
     assert r2.json["status"] == "consent"
 
     # Member Eve consents; Objector Dan raises a reasoned objection
-    _, r_c1 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/consent", json={"position": "consent"}, cookies=cookies["member_e"])
+    _, r_c1 = await app.asgi_client.post(f"/api/v1/proposals/{prop_id}/consent", json={"position": "consent"}, headers=cookies["member_e"])
     assert r_c1.status == 201
     _, r_obj = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/consent",
         json={"position": "object", "objection_text": "Multi-week timber framing projects need 14 days."},
-        cookies=cookies["objector"],
+        headers=cookies["objector"],
     )
     assert r_obj.status == 201
     assert r_obj.json["gates"]["consent"]["unaddressed_objections"] == 1
@@ -550,7 +550,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_call_blocked = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/call-rough-consensus",
         json={"rationale": "We discussed all concerns in depth and believe rough consensus exists across the circle."},
-        cookies=cookies["caller_circle"],
+        headers=cookies["caller_circle"],
     )
     assert r_call_blocked.status == 409
     assert r_call_blocked.json["code"] == "UNADDRESSED_OBJECTIONS"
@@ -563,7 +563,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
             "how_addressed": "We weighed the 14-day framing need against general tool availability and documented a steward exception path for multi-week builds.",
             "accommodation_status": "weighed_tradeoff_documented",
         },
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert r_addr.status == 201
     assert r_addr.json["gates"]["consent"]["unaddressed_objections"] == 0
@@ -572,7 +572,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_author_call = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/call-rough-consensus",
         json={"rationale": "Author attempting to self-call rough consensus after addressing the objection thoroughly."},
-        cookies=cookies["author"],
+        headers=cookies["author"],
     )
     assert r_author_call.status == 403
     assert r_author_call.json["code"] == "NON_AUTHOR_CALLER_REQUIRED"
@@ -581,7 +581,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_call = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/call-rough-consensus",
         json={"rationale": "The objection was substantively weighed with a documented exception path; opening 48h confirmation window."},
-        cookies=cookies["caller_circle"],
+        headers=cookies["caller_circle"],
     )
     assert r_call.status == 200
     assert r_call.json["status"] == "consent"
@@ -592,7 +592,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_new_obj = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/consent",
         json={"position": "object", "objection_text": "What about damaged tool deposits during extended renewals?"},
-        cookies=cookies["member_e"],
+        headers=cookies["member_e"],
     )
     assert r_new_obj.status == 201
     assert r_new_obj.json["gates"]["consent"]["rough_consensus_called_at"] is None
@@ -605,14 +605,14 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
             "how_addressed": "Damage deposits are out of charter scope for this borrowing cap proposal and remain governed by the Tool Maintenance agreement.",
             "accommodation_status": "out_of_charter_scope",
         },
-        cookies=cookies["steward_a"],
+        headers=cookies["steward_a"],
     )
     assert r_addr2.status == 201
 
     _, r_call2 = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/call-rough-consensus",
         json={"rationale": "Both objections have been substantively addressed on the record; re-opening the 48h confirmation window."},
-        cookies=cookies["caller_circle"],
+        headers=cookies["caller_circle"],
     )
     assert r_call2.status == 200
 
@@ -620,7 +620,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_flag = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/unheard-power-flag",
         json={"note": "Framing crew minority voice felt rushed."},
-        cookies=cookies["objector"],
+        headers=cookies["objector"],
     )
     assert r_flag.status == 200
     assert r_flag.json["unheard_power_flag"] is True
@@ -629,7 +629,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_ap1 = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/appeal",
         json={"reason": "Requesting independent review of whether the 14-day framing objection was fairly weighed."},
-        cookies=cookies["objector"],
+        headers=cookies["objector"],
     )
     assert r_ap1.status == 201
     assert r_ap1.json["hold_active"] is False
@@ -637,7 +637,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_ap2 = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/appeal",
         json={"reason": "Co-signing appeal to verify anti-capture procedure before ratification."},
-        cookies=cookies["member_e"],
+        headers=cookies["member_e"],
     )
     assert r_ap2.status == 200
     assert r_ap2.json["hold_active"] is True
@@ -653,7 +653,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_rat_held = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/status",
         json={"status": "ratified"},
-        cookies=cookies["steward_a"],
+        headers=cookies["steward_a"],
     )
     assert r_rat_held.status == 409
     assert r_rat_held.json["gates"]["consent"]["appeal_hold"] is True
@@ -662,7 +662,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_res = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/appeal/{appeal_id}/resolve",
         json={"outcome": "dismissed", "resolution": "Verified both objections received substantive written responses and exception path is clear."},
-        cookies=cookies["steward_b"],
+        headers=cookies["steward_b"],
     )
     assert r_res.status == 200
 
@@ -670,7 +670,7 @@ async def test_rfc7282_rough_consensus_full_lifecycle(wave2_app):
     _, r_rat = await app.asgi_client.post(
         f"/api/v1/proposals/{prop_id}/status",
         json={"status": "ratified"},
-        cookies=cookies["steward_a"],
+        headers=cookies["steward_a"],
     )
     assert r_rat.status == 200
     assert r_rat.json["status"] == "ratified"
@@ -704,7 +704,7 @@ async def test_agreement_edit_lock_plain_summary_and_two_steward_archive(wave2_a
         "title": "Shared Commons Charter",
         "text": "All members steward shared tools responsibly.",
         "plain_summary": "Take care of shared tools and return them clean.",
-    }, cookies=cookies["steward_a"])
+    }, headers=cookies["steward_a"])
     assert r_create.status == 201
     agr_id = r_create.json["id"]
     assert r_create.json["plain_summary"] == "Take care of shared tools and return them clean."
@@ -721,19 +721,19 @@ async def test_agreement_edit_lock_plain_summary_and_two_steward_archive(wave2_a
         "type": "policy",
         "title": "Blocked Direct Agreement",
         "text": "Should fail.",
-    }, cookies=cookies["steward_a"])
+    }, headers=cookies["steward_a"])
     assert r_post_locked.status == 403
     assert r_post_locked.json["code"] == "AGREEMENT_EDITS_LOCKED"
 
     _, r_put_locked = await app.asgi_client.put(f"/api/v1/agreements/{agr_id}", json={
         "title": "Sneaky Direct Edit",
-    }, cookies=cookies["steward_a"])
+    }, headers=cookies["steward_a"])
     assert r_put_locked.status == 403
     assert r_put_locked.json["code"] == "AGREEMENT_EDITS_LOCKED"
 
     _, r_patch_locked = await app.asgi_client.patch(f"/api/v1/agreements/{agr_id}", json={
         "plain_summary": "Sneaky patch",
-    }, cookies=cookies["steward_a"])
+    }, headers=cookies["steward_a"])
     assert r_patch_locked.status == 403
     assert r_patch_locked.json["code"] == "AGREEMENT_EDITS_LOCKED"
 
@@ -741,7 +741,7 @@ async def test_agreement_edit_lock_plain_summary_and_two_steward_archive(wave2_a
     _, r_init = await app.asgi_client.post(
         f"/api/v1/agreements/{agr_id}/initiate-archive",
         json={"reason": "Superseded by ratified v2 charter after emergency review."},
-        cookies=cookies["steward_a"],
+        headers=cookies["steward_a"],
     )
     assert r_init.status == 200
     assert r_init.json["archive_status"] == "pending_second_steward"
@@ -751,7 +751,7 @@ async def test_agreement_edit_lock_plain_summary_and_two_steward_archive(wave2_a
     _, r_self = await app.asgi_client.post(
         f"/api/v1/agreements/{agr_id}/confirm-archive",
         json={"note": "Self-confirm attempt"},
-        cookies=cookies["steward_a"],
+        headers=cookies["steward_a"],
     )
     assert r_self.status == 403
     assert r_self.json["code"] == "DISTINCT_STEWARD_REQUIRED"
@@ -760,7 +760,7 @@ async def test_agreement_edit_lock_plain_summary_and_two_steward_archive(wave2_a
     _, r_conf = await app.asgi_client.post(
         f"/api/v1/agreements/{agr_id}/confirm-archive",
         json={"note": "Confirmed by second steward."},
-        cookies=cookies["steward_b"],
+        headers=cookies["steward_b"],
     )
     assert r_conf.status == 200
     assert r_conf.json["status"] == "archived"

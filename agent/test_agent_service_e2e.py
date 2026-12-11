@@ -193,7 +193,7 @@ def run_tests() -> list[dict]:
     print("[TEST] GET /api/v1/auth/me")
     _, resp = client.get(
         "/api/v1/auth/me",
-        cookies={"neos_session": session_cookie},
+        headers={"cookie": f"neos_session={session_cookie}"},
     )
     if resp.status == 200 and resp.json.get("member"):
         print("  ✅ /auth/me returned member")
@@ -214,7 +214,7 @@ def run_tests() -> list[dict]:
             "message": user_message,
             "page_context": {"path": "/members"},
         },
-        cookies={"neos_session": session_cookie},
+        headers={"cookie": f"neos_session={session_cookie}"},
         timeout=90,
     )
     elapsed = time.perf_counter() - start

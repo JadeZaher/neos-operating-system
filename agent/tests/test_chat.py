@@ -107,6 +107,9 @@ async def test_send_message_returns_sse(db_factory, seed_ecosystem):
     # Simulate an empty async iterator (no events)
     mock_stream_cm.__aiter__ = lambda self: self
     mock_stream_cm.__anext__ = AsyncMock(side_effect=StopAsyncIteration)
+    mock_stream_cm.get_final_message = AsyncMock(
+        return_value=MagicMock(stop_reason="end_turn", content=[])
+    )
 
     with patch("neos_agent.views.chat.get_or_create_session") as mock_goc:
         mock_session = MagicMock(spec=AgentSession)
@@ -118,12 +121,13 @@ async def test_send_message_returns_sse(db_factory, seed_ecosystem):
         with patch.dict("sys.modules", {"anthropic": MagicMock()}):
             import sys
             mock_anthropic = sys.modules["anthropic"]
-            mock_client_instance = AsyncMock()
+            # stream() returns the async context manager directly (not a coroutine)
+            mock_client_instance = MagicMock()
             mock_client_instance.messages.stream.return_value = mock_stream_cm
             mock_anthropic.AsyncAnthropic.return_value = mock_client_instance
             mock_anthropic.NOT_GIVEN = object()
 
-            with patch("neos_agent.views.chat.save_session", new_callable=AsyncMock):
+            with patch("neos_agent.views.chat.save_session", new_callable=AsyncMock) as mock_save:
                 _, response = await app.asgi_client.post(
                     "/chat/message",
                     json={"message": "Hello agent"},
@@ -131,6 +135,9 @@ async def test_send_message_returns_sse(db_factory, seed_ecosystem):
 
     assert response.status_code == 200
     assert "text/event-stream" in response.headers.get("content-type", "")
+    assert '<div id="typing-indicator"></div>' in response.text
+    assert "An error occurred. Please try again." not in response.text
+    mock_save.assert_awaited_once()
 
 
 @pytest.mark.asyncio
