@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from neos_agent.db.models import (
     Base,
+    naive_utc_now,
     ConflictCase,
     RepairAgreementRecord,
     EmergencyState,
@@ -43,7 +44,7 @@ def _uid(name: str) -> uuid.UUID:
 # ---------------------------------------------------------------------------
 TODAY = date.today()
 NOW = datetime.now(timezone.utc)
-NOW_NAIVE = datetime.utcnow()  # naive UTC for TIMESTAMP WITHOUT TIME ZONE columns
+NOW_NAIVE = naive_utc_now()  # naive UTC for TIMESTAMP WITHOUT TIME ZONE columns
 
 
 def days_ago(n: int) -> date:

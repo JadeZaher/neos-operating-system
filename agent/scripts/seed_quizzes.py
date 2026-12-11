@@ -23,11 +23,12 @@ import asyncio
 import json
 import sys
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from neos_agent.db.models import naive_utc_now
 from neos_agent.db.course_models import (
     Course,
     Quiz,
@@ -666,7 +667,7 @@ async def seed(database_url: str) -> None:
                 is_passed=True,
                 time_spent=180000,
                 result_metadata=gov_meta_perfect,
-                completed_at=datetime.utcnow() - timedelta(days=7),
+                completed_at=naive_utc_now() - timedelta(days=7),
             ))
             result_count += 1
 
@@ -680,7 +681,7 @@ async def seed(database_url: str) -> None:
                 is_passed=True,
                 time_spent=240000,
                 result_metadata=gov_meta_good,
-                completed_at=datetime.utcnow() - timedelta(days=6),
+                completed_at=naive_utc_now() - timedelta(days=6),
             ))
             result_count += 1
 
@@ -699,7 +700,7 @@ async def seed(database_url: str) -> None:
                     "completionPercentage": 100, "correctnessPercentage": 100,
                     "isAssessment": False, "passingScore": 66,
                 },
-                completed_at=datetime.utcnow() - timedelta(days=5),
+                completed_at=naive_utc_now() - timedelta(days=5),
             ))
             result_count += 1
 
@@ -718,7 +719,7 @@ async def seed(database_url: str) -> None:
                     "completionPercentage": 100, "correctnessPercentage": 66,
                     "isAssessment": False, "passingScore": 66,
                 },
-                completed_at=datetime.utcnow() - timedelta(days=4),
+                completed_at=naive_utc_now() - timedelta(days=4),
             ))
             result_count += 1
 
@@ -732,7 +733,7 @@ async def seed(database_url: str) -> None:
                 is_passed=None,
                 time_spent=120000,
                 result_metadata=collab_meta,
-                completed_at=datetime.utcnow() - timedelta(days=5),
+                completed_at=naive_utc_now() - timedelta(days=5),
             ))
             result_count += 1
 
@@ -746,7 +747,7 @@ async def seed(database_url: str) -> None:
                 is_passed=None,
                 time_spent=130000,
                 result_metadata=collab_meta,
-                completed_at=datetime.utcnow() - timedelta(days=4),
+                completed_at=naive_utc_now() - timedelta(days=4),
             ))
             result_count += 1
 
@@ -760,7 +761,7 @@ async def seed(database_url: str) -> None:
                 is_passed=True,
                 time_spent=180000,
                 result_metadata=onboarding_meta,
-                completed_at=datetime.utcnow() - timedelta(days=6),
+                completed_at=naive_utc_now() - timedelta(days=6),
             ))
             result_count += 1
 
@@ -774,7 +775,7 @@ async def seed(database_url: str) -> None:
                 is_passed=False,
                 time_spent=210000,
                 result_metadata=gov_meta_failed,
-                completed_at=datetime.utcnow() - timedelta(days=10),
+                completed_at=naive_utc_now() - timedelta(days=10),
             ))
             result_count += 1
 
@@ -793,7 +794,7 @@ async def seed(database_url: str) -> None:
                 "completionPercentage": 100, "correctnessPercentage": 100,
                 "isAssessment": False, "passingScore": 66,
             },
-            completed_at=datetime.utcnow() - timedelta(days=2),
+            completed_at=naive_utc_now() - timedelta(days=2),
         ))
         result_count += 1
 
@@ -816,7 +817,7 @@ async def seed(database_url: str) -> None:
                 member_id=lead_id,
                 current_question_index=2,
                 answers={"read_agreements": True, "understand_consent": True},
-                started_at=datetime.utcnow() - timedelta(hours=2),
+                started_at=naive_utc_now() - timedelta(hours=2),
             ))
             progress_count += 1
 
@@ -878,7 +879,7 @@ async def seed(database_url: str) -> None:
                 badge_icon="\U0001f3c6",
                 strength=1.0,
                 source_tag_keys=["governance_knowledge"],
-                earned_at=datetime.utcnow() - timedelta(days=7),
+                earned_at=naive_utc_now() - timedelta(days=7),
             ))
             badge_count += 1
 

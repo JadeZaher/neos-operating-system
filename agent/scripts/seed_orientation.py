@@ -15,13 +15,13 @@ from __future__ import annotations
 import asyncio
 import sys
 import uuid
-from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from neos_agent.db.models import (
     Base,
+    naive_utc_now,
     EthosUserAccess,
     JourneyMap,
 )
@@ -67,7 +67,7 @@ m_david_id = _uid("mbr.oa.david")
 # ---------------------------------------------------------------------------
 # Timestamp helpers
 # ---------------------------------------------------------------------------
-_NOW = datetime.utcnow()
+_NOW = naive_utc_now()
 
 
 # ---------------------------------------------------------------------------

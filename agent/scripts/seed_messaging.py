@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from neos_agent.db.models import (
     Base,
+    naive_utc_now,
     Conversation,
     ConversationParticipant,
     Message,
@@ -104,7 +105,7 @@ async def purge(database_url: str) -> None:
 # ---------------------------------------------------------------------------
 # Timestamp helpers
 # ---------------------------------------------------------------------------
-_NOW = datetime.utcnow()
+_NOW = naive_utc_now()
 
 
 def _ago(**kwargs) -> datetime:

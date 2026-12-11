@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from neos_agent.db.course_models import Quiz, QuizResult
 from neos_agent.db.models import (
     Base,
+    naive_utc_now,
     # Core
     Ecosystem,
     User,
@@ -120,7 +121,7 @@ async def _backfill_ecosystem_media_urls(session: AsyncSession) -> int:
 # ---------------------------------------------------------------------------
 TODAY = date.today()
 NOW = datetime.now(timezone.utc)
-NOW_NAIVE = datetime.utcnow()  # naive UTC for TIMESTAMP WITHOUT TIME ZONE columns
+NOW_NAIVE = naive_utc_now()  # naive UTC for TIMESTAMP WITHOUT TIME ZONE columns
 
 
 def days_ago(n: int) -> date:
