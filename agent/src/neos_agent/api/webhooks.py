@@ -261,6 +261,8 @@ async def rotate_webhook_secret(request: Request, webhook_id: uuid.UUID):
 
     async with request.app.ctx.db() as session:
         hook = await _load_accessible_webhook(session, request, user, webhook_id)
+        if hook.revoked_by_admin_at is not None:
+            raise ApiError(403, "This webhook was revoked by a node administrator and its secret cannot be rotated")
         plaintext_secret, prefix = svc.generate_webhook_secret()
         hook.signing_secret_enc = svc.encrypt_webhook_secret(
             plaintext_secret,
