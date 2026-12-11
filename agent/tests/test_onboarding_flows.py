@@ -230,10 +230,10 @@ async def queue_actions(world, who: str) -> list[tuple]:
     return [(item["action"], item["title"]) for item in response.json["items"] if item["kind"] == "newcomer"]
 
 
-def _cookie(response) -> dict:
+def _cookie_header(response) -> dict[str, str]:
     for header in response.headers.get_list("set-cookie"):
         if header.startswith("neos_session="):
-            return {"neos_session": header.split(";", 1)[0].split("=", 1)[1]}
+            return {"cookie": header.split(";", 1)[0]}
     raise AssertionError("no session cookie")
 
 
@@ -251,7 +251,7 @@ async def test_sign_up_waits_on_consent_and_consenting_activates_with_one_transi
         user = await session.scalar(select(User).where(User.username == "newbie"))
         row = await session.scalar(select(Member).where(Member.user_id == user.id))
     assert await transitions(world, row.id) == [("prospective", "pending_consent", "signup", None)]
-    _, me = await world.app.asgi_client.get("/api/v1/auth/me", cookies=_cookie(signed_up))
+    _, me = await world.app.asgi_client.get("/api/v1/auth/me", headers=_cookie_header(signed_up))
     assert [(e["name"], e["membership_status"]) for e in me.json["ecosystems"]] == [("OmniOne", "pending_consent")]
 
     # Owner decision: consent is what activates; no steward approves.
@@ -578,13 +578,13 @@ async def test_auth_me_reports_each_membership_and_the_platform_admin_flag(world
         session.add(AuthSession(id=session_id, user_id=PEOPLE["eli"].user_id,
                                 expires_at=datetime.now(timezone.utc) + timedelta(hours=1)))
         await session.commit()
-    cookie = {"neos_session": make_session_cookie(str(session_id), SECRET)}
-    _, me = await world.app.asgi_client.get("/api/v1/auth/me", cookies=cookie)
+    cookie_header = f"neos_session={make_session_cookie(str(session_id), SECRET)}"
+    _, me = await world.app.asgi_client.get("/api/v1/auth/me", headers={"cookie": cookie_header})
     assert me.status == 200, me.text
     assert sorted((e["name"], e["membership_status"], e["role"]) for e in me.json["ecosystems"]) == [
         ("Oasis", "active", "user"), ("OmniOne", "exited", "user")]
     assert (me.json["member"]["ecosystem_id"], me.json["is_platform_admin"]) == (str(OASIS), False)  # the active row
-    _, admin = await world.app.asgi_client.get("/api/v1/auth/me", cookies=cookie, headers={"x-platform-admin": "1"})
+    _, admin = await world.app.asgi_client.get("/api/v1/auth/me", headers={"cookie": cookie_header, "x-platform-admin": "1"})
     assert admin.json["is_platform_admin"] is True
 
 
