@@ -638,3 +638,171 @@ async def test_expanded_mcp_tools_enforce_auth_and_membership(webhook_env, monke
 
 async def _async_return(value):
     return value
+
+
+_JSON_WRITE = {"origin": "https://neos.example", "content-type": "application/json"}
+
+
+async def _create_hook(env, as_user, **overrides):
+    body = {
+        "name": "Relay", "scope": "personal",
+        "target_url": "https://hooks.example.com/a", "event_types": ["notification.created"],
+    }
+    body.update(overrides)
+    _, resp = await env.app.asgi_client.post(
+        "/api/v1/webhooks/", headers={"x-test-as": as_user, **_JSON_WRITE}, json=body
+    )
+    assert resp.status == 201, resp.json
+    return resp.json["webhook"]["id"]
+
+
+async def test_owner_cannot_reactivate_webhook_after_node_admin_revoke(webhook_env, monkeypatch):
+    from neos_agent.api.schemas.node_admin import SupportCommandRequest
+    from neos_agent.db.models import NodeAdmin
+    from neos_agent.services.node_admin import execute_command, inspect_resource
+
+    monkeypatch.setattr(svc, "validate_webhook_target", lambda url, **kw: _async_return(url))
+    hook_id = await _create_hook(webhook_env, "member")
+    admin_uid = webhook_env.users["steward"]
+    async with webhook_env.db() as session:
+        session.add(NodeAdmin(user_id=admin_uid, active=True))
+        await session.commit()
+
+    inspected = await inspect_resource(webhook_env.db, admin_uid, "outbound_webhooks", uuid.UUID(hook_id), "Access management")
+    await execute_command(
+        webhook_env.db, admin_uid,
+        SupportCommandRequest(
+            resource_type="outbound_webhooks", action="revoke", reason="Access management",
+            resource_id=uuid.UUID(hook_id), expected_version=inspected["resource"]["version"],
+        ),
+    )
+
+    _, patched = await webhook_env.app.asgi_client.patch(
+        f"/api/v1/webhooks/{hook_id}", headers={"x-test-as": "member", **_JSON_WRITE}, json={"active": True}
+    )
+    assert patched.status == 403
+    assert "node administrator" in patched.json["error"]
+    async with webhook_env.db() as session:
+        row = await session.get(OutboundWebhook, uuid.UUID(hook_id))
+        assert row.active is False and row.revoked_by_admin_at is not None
+
+    # Owner-initiated deactivate/reactivate is unaffected when no admin revoked it.
+    other_id = await _create_hook(webhook_env, "member", name="Other")
+    for active in (False, True):
+        _, ok = await webhook_env.app.asgi_client.patch(
+            f"/api/v1/webhooks/{other_id}", headers={"x-test-as": "member", **_JSON_WRITE}, json={"active": active}
+        )
+        assert ok.status == 200
+
+
+async def test_demoted_steward_ecosystem_hook_is_dead_lettered_and_deactivated(webhook_env, monkeypatch):
+    monkeypatch.setattr(svc, "validate_webhook_target", lambda url, **kw: _async_return(url))
+    hook_id = uuid.UUID(await _create_hook(
+        webhook_env, "steward", scope="ecosystem", ecosystem_id=str(webhook_env.eco_id),
+        event_types=["automation.triggered"],
+    ))
+    delivery_id = uuid.uuid4()
+    async with webhook_env.db() as session:
+        session.add(OutboundWebhookDelivery(
+            id=delivery_id, webhook_id=hook_id, event_id="evt-demote", event_type="automation.triggered",
+            payload_json='{"event":"automation.triggered"}', attempt_count=0, status="pending",
+            next_attempt_at=svc._utcnow() - dt.timedelta(seconds=5),
+        ))
+        steward_member = await session.scalar(select(Member).where(
+            Member.ecosystem_id == webhook_env.eco_id, Member.user_id == webhook_env.users["steward"]))
+        steward_member.role = "user"
+        await session.commit()
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await svc.deliver_due_webhooks(webhook_env.db, webhook_env.app.ctx.settings, client=client, resolver=_public_dns_async)
+
+    assert sent == []
+    async with webhook_env.db() as session:
+        delivery = await session.get(OutboundWebhookDelivery, delivery_id)
+        assert delivery.status == "dead_letter" and "steward" in delivery.last_error
+        assert (await session.get(OutboundWebhook, hook_id)).active is False
+
+
+async def test_target_rejections_share_one_generic_message_and_test_is_rate_limited(webhook_env, monkeypatch):
+    from neos_agent.api import webhooks as webhooks_api
+
+    async def reject_private(url, **kw):
+        raise ValueError("Webhook target resolved to a non-public IP address")
+
+    monkeypatch.setattr(svc, "validate_webhook_target", reject_private)
+    messages = set()
+    for url in ("https://internal.example.com/x", "https://10.0.0.1/x"):
+        _, resp = await webhook_env.app.asgi_client.post(
+            "/api/v1/webhooks/", headers={"x-test-as": "member", **_JSON_WRITE},
+            json={"name": "Probe", "target_url": url, "event_types": ["notification.created"]},
+        )
+        assert resp.status == 400
+        messages.add(resp.json["error"])
+    assert messages == {svc.TARGET_NOT_ALLOWED}
+
+    # Delivery-time resolver rejection (what /test surfaces as last_error) is the same generic message.
+    prepared = svc.PreparedWebhookDelivery(
+        delivery_id=uuid.uuid4(), webhook_id=uuid.uuid4(), target_url="https://hooks.example.com/a",
+        signing_secret="whsec_x", event_type="webhook.test", payload_json="{}",
+    )
+    monkeypatch.undo()
+    ok, _, error = await svc.send_signed_webhook_http(prepared, resolver=_private_dns_async)
+    assert ok is False and error == svc.TARGET_NOT_ALLOWED
+
+    monkeypatch.setattr(svc, "validate_webhook_target", lambda url, **kw: _async_return(url))
+    async def fake_send(prepared, **kw):
+        return True, 200, None
+    monkeypatch.setattr(svc, "send_signed_webhook_http", fake_send)
+    hook_id = await _create_hook(webhook_env, "member")
+    webhooks_api.webhook_test_rate_limiter.clear()
+    statuses = []
+    for _ in range(7):
+        _, r = await webhook_env.app.asgi_client.post(
+            f"/api/v1/webhooks/{hook_id}/test", headers={"x-test-as": "member", **_JSON_WRITE}, json={}
+        )
+        statuses.append(r.status)
+    assert statuses[-1] == 429 and 429 not in statuses[:5]
+    webhooks_api.webhook_test_rate_limiter.clear()
+
+
+async def test_owner_cannot_resubscribe_push_after_node_admin_revoke(webhook_env, monkeypatch):
+    from neos_agent.api import notifications as notif_api
+    from neos_agent.db.models.pushsubscription import PushSubscription
+
+    async def allow(endpoint, p256dh, auth):
+        return None
+
+    monkeypatch.setattr(notif_api, "_validate_push_endpoint", allow)
+    app = Sanic(f"push-test-{uuid.uuid4().hex[:8]}")
+    app.ctx.db = webhook_env.db
+    app.ctx.settings = webhook_env.app.ctx.settings
+    register_api_errors(app)
+    app.blueprint(notif_api.notifications_api_bp)
+    member_uid = webhook_env.users["member"]
+
+    @app.on_request
+    async def inject(request):
+        async with webhook_env.db() as session:
+            request.ctx.user = await session.get(User, member_uid)
+            request.ctx.member = await session.scalar(select(Member).where(Member.user_id == member_uid))
+
+    body = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "k", "auth": "a"}}
+    _, first = await app.asgi_client.post("/api/v1/notifications/subscribe", json=body)
+    assert first.status == 201
+
+    async with webhook_env.db() as session:  # what the node-admin revoke does
+        sub = await session.scalar(select(PushSubscription))
+        sub.enabled = False
+        sub.revoked_by_admin_at = svc._utcnow()
+        await session.commit()
+
+    _, again = await app.asgi_client.post("/api/v1/notifications/subscribe", json=body)
+    assert again.status == 403
+    async with webhook_env.db() as session:
+        assert (await session.scalar(select(PushSubscription))).enabled is False

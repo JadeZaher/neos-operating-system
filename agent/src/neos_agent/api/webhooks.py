@@ -1,11 +1,13 @@
 """Owner- and ecosystem-scoped outbound webhook endpoints."""
 from __future__ import annotations
 
+import logging
 import uuid
 
 from sanic import Blueprint, Request, json
 from sqlalchemy import func, or_, select
 
+from neos_agent.api.auth import SlidingWindowRateLimiter
 from neos_agent.api.engagement import require_engagement_write
 from neos_agent.api.errors import ApiError
 from neos_agent.api.guards import caller_in
@@ -13,6 +15,11 @@ from neos_agent.api.helpers import parse_json_object, require_auth_user, str_fie
 from neos_agent.api.policy import can_administer_ecosystem
 from neos_agent.db.models.webhooks import OutboundWebhook, OutboundWebhookDelivery
 from neos_agent.services import outbound_webhooks as svc
+
+logger = logging.getLogger(__name__)
+
+# Reuses the auth sliding-window limiter; keyed per user rather than per IP.
+webhook_test_rate_limiter = SlidingWindowRateLimiter({"webhook_test": (5, 60.0)})
 
 webhooks_api_bp = Blueprint("webhooks_api", url_prefix="/api/v1/webhooks")
 
@@ -140,7 +147,8 @@ async def create_webhook(request: Request):
     try:
         clean_url = await svc.validate_webhook_target(raw_url)
     except ValueError as err:
-        raise ApiError(400, str(err)) from None
+        logger.warning("Webhook create rejected target: %s", err)
+        raise ApiError(400, svc.TARGET_NOT_ALLOWED) from None
 
     async with request.app.ctx.db() as session:
         if scope == "ecosystem":
@@ -209,6 +217,8 @@ async def update_webhook(request: Request, webhook_id: uuid.UUID):
             if not isinstance(body["active"], bool):
                 raise ApiError(400, "'active' must be a boolean")
             if body["active"] and not hook.active:
+                if hook.revoked_by_admin_at is not None:
+                    raise ApiError(403, "This webhook was revoked by a node administrator and cannot be re-activated")
                 active_count = await session.scalar(
                     select(func.count(OutboundWebhook.id)).where(
                         OutboundWebhook.owner_user_id == hook.owner_user_id,
@@ -273,6 +283,14 @@ async def test_webhook(request: Request, webhook_id: uuid.UUID):
         return error
     if not svc.is_webhook_crypto_configured(request.app.ctx.settings):
         raise ApiError(503, "Webhook signing encryption is not configured on this node")
+
+    allowed, retry_after = webhook_test_rate_limiter.check("webhook_test", str(user.id))
+    if not allowed:
+        return json(
+            {"error": "Too many webhook tests. Please try again shortly.", "retry_after": retry_after},
+            status=429,
+            headers={"Retry-After": str(retry_after)},
+        )
 
     event_id = f"test-{uuid.uuid4()}"
     payload_body = {

@@ -160,6 +160,9 @@ async def subscribe(request: Request):
         )
         existing = result.scalar_one_or_none()
 
+        if existing and existing.revoked_by_admin_at is not None:
+            return json({"error": "This subscription was revoked by a node administrator and cannot be re-enabled"}, status=403)
+
         if existing:
             existing.p256dh_key = p256dh
             existing.auth_key = auth

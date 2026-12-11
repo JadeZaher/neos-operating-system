@@ -32,6 +32,9 @@ from neos_agent.db.models.webhooks import OutboundWebhook, OutboundWebhookDelive
 
 logger = logging.getLogger(__name__)
 
+# One uniform message so callers cannot probe internal DNS/IP topology through distinct errors.
+TARGET_NOT_ALLOWED = "Webhook target is not allowed"
+
 WEBHOOK_EVENT_CATALOG = frozenset({
     "notification.created",
     "automation.triggered",
@@ -58,6 +61,19 @@ BACKOFF_SCHEDULE = (
 _HKDF_SALT = b"neos-outbound-webhook-v1"
 _HKDF_INFO = b"aes-256-gcm"
 _ENVELOPE_VERSION = "v1"
+
+
+async def _owner_still_steward(session: AsyncSession, hook: OutboundWebhook) -> bool:
+    """Live check that an ecosystem hook's owner still administers its ecosystem."""
+    from neos_agent.api.policy import can_administer_ecosystem
+    from neos_agent.db.models import Member
+
+    if hook.ecosystem_id is None:
+        return False
+    member = await session.scalar(
+        select(Member).where(Member.user_id == hook.owner_user_id, Member.ecosystem_id == hook.ecosystem_id)
+    )
+    return can_administer_ecosystem(member, hook.ecosystem_id)
 
 
 def _utcnow() -> datetime:
@@ -87,7 +103,18 @@ def _b64u_decode(segment: str, expected_len: int | None = None) -> bytes:
     return raw
 
 
+def _is_production() -> bool:
+    return os.environ.get("NEOS_ENV", "development") == "production"
+
+
 def _resolve_master_secret(settings=None) -> str:
+    if _is_production():
+        # Production never falls back to other secrets: key separation is the point.
+        val = (getattr(settings, "WEBHOOK_SECRET_KEY", None) if settings is not None else None) or os.environ.get("WEBHOOK_SECRET_KEY") or ""
+        trimmed = str(val).strip()
+        if len(trimmed.encode("utf-8")) >= 32:
+            return trimmed
+        raise RuntimeError("WEBHOOK_SECRET_KEY (>= 32 bytes) is required in production")
     for attr in ("WEBHOOK_SECRET_KEY", "ENGAGEMENT_SIGNING_SECRET", "SESSION_SECRET"):
         val = (getattr(settings, attr, None) if settings is not None else None) or os.environ.get(attr) or ""
         trimmed = str(val).strip()
@@ -460,7 +487,8 @@ async def send_signed_webhook_http(
     try:
         destination = await validate_webhook_target(prepared.target_url, resolver=resolver)
     except ValueError as err:
-        return False, None, str(err)
+        logger.warning("Webhook target rejected: %s", err)
+        return False, None, TARGET_NOT_ALLOWED
 
     ts = now_seconds if now_seconds is not None else int(time.time())
     signature = sign_webhook_payload(prepared.signing_secret, prepared.payload_json, ts)
@@ -487,7 +515,8 @@ async def send_signed_webhook_http(
         return False, status_code, f"Destination returned HTTP {status_code}"
     except (TimeoutError, asyncio.TimeoutError, httpx.HTTPError, OSError, ValueError) as exc:
         if isinstance(exc, ValueError) and str(exc):
-            return False, None, str(exc)
+            logger.warning("Webhook target rejected during delivery: %s", exc)
+            return False, None, TARGET_NOT_ALLOWED
         return False, None, "Network delivery failed or timed out"
     finally:
         if owns_client:
@@ -614,8 +643,18 @@ async def deliver_due_webhooks(
             hook = await session.get(OutboundWebhook, delivery.webhook_id)
             owner = await session.get(User, hook.owner_user_id) if hook is not None else None
 
+            steward_lost = False
+            if hook is not None and hook.active and hook.scope == "ecosystem":
+                steward_lost = not await _owner_still_steward(session, hook)
+                if steward_lost:
+                    hook.active = False
+                    await session.commit()
+
             if hook is None or not hook.active:
-                early_dead_error = "Webhook endpoint is inactive or removed"
+                early_dead_error = (
+                    "Webhook owner is no longer an ecosystem steward" if steward_lost
+                    else "Webhook endpoint is inactive or removed"
+                )
             elif owner is None or owner.disabled_at is not None:
                 early_dead_error = "Webhook owner account is disabled"
             elif len(delivery.payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:

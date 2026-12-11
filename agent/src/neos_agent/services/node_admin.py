@@ -469,8 +469,10 @@ async def execute_command(factory, user_id, data, *, source="ui", correlation_id
                 row.revoked_at = now()
             elif key == "push_subscriptions":
                 row.enabled = False
+                row.revoked_by_admin_at = now()
             elif key == "outbound_webhooks":
                 row.active = False
+                row.revoked_by_admin_at = now()
             elif key == "auth_sessions":
                 row.expires_at = now()
             elif key == "auth_challenges":

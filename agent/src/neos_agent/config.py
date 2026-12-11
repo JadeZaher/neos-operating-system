@@ -149,6 +149,13 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_webhook_secret(self) -> Settings:
+        key = (self.WEBHOOK_SECRET_KEY or "").strip()
+        if os.environ.get("NEOS_ENV", "development") == "production" and len(key.encode("utf-8")) < 32:
+            raise ValueError("WEBHOOK_SECRET_KEY (>= 32 bytes) must be set in production; it no longer falls back to SESSION_SECRET")
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:

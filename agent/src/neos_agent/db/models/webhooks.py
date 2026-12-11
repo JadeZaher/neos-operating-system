@@ -29,6 +29,8 @@ class OutboundWebhook(TimestampMixin, Base):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_failed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set by a node-admin revoke; the owner cannot re-activate while it is set.
+    revoked_by_admin_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class OutboundWebhookDelivery(TimestampMixin, Base):

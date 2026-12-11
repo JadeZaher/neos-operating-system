@@ -1542,7 +1542,16 @@ async def list_outbound_webhooks(ctx: Context) -> list[dict]:
                 .order_by(OutboundWebhook.created_at.desc())
             )
         ).all()
-        return [serialize_webhook(r) for r in rows]
+        from neos_agent.api.policy import can_administer_ecosystem
+
+        visible: list[dict] = []
+        for hook in rows:
+            if hook.scope == "ecosystem":
+                member = await _row(s, caller.user.id, hook.ecosystem_id) if hook.ecosystem_id else None
+                if not can_administer_ecosystem(member, hook.ecosystem_id):
+                    continue
+            visible.append(serialize_webhook(hook))
+        return visible
 
 
 # ---------------------------------------------------------------------------

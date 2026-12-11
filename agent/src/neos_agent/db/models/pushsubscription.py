@@ -50,6 +50,8 @@ class PushSubscription(TimestampMixin, Base):
     auth_key: Mapped[str] = mapped_column(String(255), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notification_types: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # which types user wants
+    # Set by a node-admin revoke; re-subscribing cannot re-enable while it is set.
+    revoked_by_admin_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 # ========================
