@@ -32,6 +32,7 @@ from ._base import Base, GUID, TimestampMixin
 
 
 class TestSuccessCriterion(TimestampMixin, Base):
+    __test__ = False
     __tablename__ = "test_success_criteria"
     __table_args__ = (Index("ix_test_success_criteria_test_report_id", "test_report_id"),)
 

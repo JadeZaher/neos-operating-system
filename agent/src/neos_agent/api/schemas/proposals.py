@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import uuid
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, field_validator
 
@@ -77,6 +77,7 @@ class ConsentRecordSchema(BaseModel):
 
 
 class TestSuccessCriterionSchema(BaseModel):
+    __test__: ClassVar[bool] = False
     id: uuid.UUID
     criterion: str | None = None
     metric: str | None = None
@@ -87,6 +88,7 @@ class TestSuccessCriterionSchema(BaseModel):
 
 
 class TestReportSchema(BaseModel):
+    __test__: ClassVar[bool] = False
     id: uuid.UUID
     test_start_date: _dt.date | None = None
     test_end_date: _dt.date | None = None
@@ -208,6 +210,7 @@ class StatusTransitionRequest(BaseModel):
 
 
 class TestCriterionInput(BaseModel):
+    __test__: ClassVar[bool] = False
     criterion: str
     metric: str | None = None
     target: str | None = None
@@ -217,6 +220,7 @@ class TestCriterionInput(BaseModel):
 
 
 class TestReportCreateRequest(BaseModel):
+    __test__: ClassVar[bool] = False
     observations: str
     outcome: str  # passed, failed, modified
     success_criteria: list[TestCriterionInput] = []

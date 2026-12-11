@@ -32,6 +32,7 @@ from ._base import Base, GUID, TimestampMixin
 
 
 class TestReport(TimestampMixin, Base):
+    __test__ = False
     __tablename__ = "test_reports"
     __table_args__ = (Index("ix_test_reports_proposal_id", "proposal_id"),)
 

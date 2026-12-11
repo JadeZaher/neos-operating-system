@@ -612,13 +612,13 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                                     outcome="completed" if response.status < 400 else "failed", source="legacy", correlation_id=attempt)
                 session.add(event)
                 await session.commit()
-        return response
+        # Return None: Sanic stops running remaining response middlewares if any returns a response object.
 
     @app.middleware("response")
     async def add_security_headers(request, response):
         """Attach baseline HTTP security headers across API, error, and auth responses."""
         if response is None or not hasattr(response, "headers"):
-            return response
+            return
 
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -633,7 +633,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
             )
 
-        return response
+        # Mutate in place and return None so earlier response middlewares (e.g., audit completion) still execute.
 
     # Root redirect
     @app.get("/")

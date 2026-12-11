@@ -57,7 +57,7 @@ class Actor:
         started = time.perf_counter()
         options = {"json": body} if body is not None else {}
         _, response = await getattr(self.world.app.asgi_client, method.lower())(
-            path, cookies={"neos_session": self.cookie}, **options,
+            path, headers={"cookie": f"neos_session={self.cookie}"}, **options,
         )
         elapsed = (time.perf_counter() - started) * 1000
         try:

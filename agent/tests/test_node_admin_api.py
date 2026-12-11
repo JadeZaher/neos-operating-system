@@ -48,6 +48,7 @@ async def test_memberless_operator_has_auth_flag_badge_and_public_roster_then_di
 async def test_legacy_global_mutations_have_targeted_attempt_and_completion(platform, db):
     response = await _call(platform, "lani", "put", "/api/v1/settings", {"key": "ctc_map", "value": {"private_body": "legacy-private-sentinel"}})
     assert response.status == 200
+    assert response.headers.get("x-content-type-options") == "nosniff"
     async with db() as session:
         rows = (await session.scalars(select(NodeAdminAction).where(NodeAdminAction.resource_type == "app_settings", NodeAdminAction.source == "legacy").order_by(NodeAdminAction.created_at.desc()))).all()
     assert any(row.outcome == "attempted" for row in rows) and any(row.outcome == "completed" and row.correlation_id for row in rows)
