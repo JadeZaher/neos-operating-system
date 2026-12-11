@@ -214,17 +214,18 @@ async def test_pair_key_migration_keeps_duplicate_rows_and_can_run_twice(tmp_pat
         created = datetime(2024, 1, 1)
         for offset in (0, 1):
             conversation_id = uuid.uuid4().hex
+            at_iso = (created + timedelta(days=offset)).isoformat(" ")
             await conn.execute(text(
                 "INSERT INTO conversations (id, ecosystem_id, type, created_by, created_at, updated_at) "
                 "VALUES (:id, :eco, 'dm', :by, :at, :at)"
-            ), {"id": conversation_id, "eco": ECO.hex, "by": ADA.hex, "at": created + timedelta(days=offset)})
+            ), {"id": conversation_id, "eco": ECO.hex, "by": ADA.hex, "at": at_iso})
             for member_id in (ADA, BEN):
                 await conn.execute(text(
                     "INSERT INTO conversation_participants "
                     "(id, conversation_id, member_id, role, joined_at, muted, created_at, updated_at) "
                     "VALUES (:id, :conversation, :member, 'member', :at, 0, :at, :at)"
                 ), {"id": uuid.uuid4().hex, "conversation": conversation_id, "member": member_id.hex,
-                    "at": created + timedelta(days=offset)})
+                    "at": at_iso})
         before = await conn.scalar(text("SELECT count(*) FROM conversations"))
 
     await _run(engine, "upgrade")
