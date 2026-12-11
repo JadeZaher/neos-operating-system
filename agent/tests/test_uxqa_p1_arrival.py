@@ -134,11 +134,11 @@ async def _gate_ecosystem(factory, ecosystem_id: uuid.UUID) -> str:
         return str(agreement.id)
 
 
-def _session_cookie(response) -> dict[str, str]:
-    """The neos_session cookie a sign-in response set, ready to send back."""
+def _session_cookie_header(response) -> dict[str, str]:
+    """The neos_session Cookie header a sign-in response set, ready to send back."""
     for header in response.headers.get_list("set-cookie"):
         if header.startswith("neos_session="):
-            return {"neos_session": header.split(";", 1)[0].split("=", 1)[1]}
+            return {"cookie": header.split(";", 1)[0]}
     raise AssertionError("no neos_session cookie set")
 
 
@@ -223,7 +223,7 @@ async def test_register_applies_the_ecosystem_agreement_consent_gate(session_fac
     assert (member.current_status, member.onboarding_status) == ("pending_consent", "agreement_consent_required")
 
     # The gate survives the sign-up response: /auth/me reports it on every load.
-    _, me = await app.asgi_client.get("/api/v1/auth/me", cookies=_session_cookie(gated))
+    _, me = await app.asgi_client.get("/api/v1/auth/me", headers=_session_cookie_header(gated))
     assert me.status == 200, me.text
     assert me.json["member"]["current_status"] == "pending_consent"
     assert me.json["pending_consents"] == [{
@@ -244,7 +244,7 @@ async def test_register_applies_the_ecosystem_agreement_consent_gate(session_fac
     assert open_join.json["status"] == "joined"
     [member] = await _memberships(session_factory, username="newcomer_open")
     assert member.current_status == "active"
-    _, me = await app.asgi_client.get("/api/v1/auth/me", cookies=_session_cookie(open_join))
+    _, me = await app.asgi_client.get("/api/v1/auth/me", headers=_session_cookie_header(open_join))
     assert me.json["pending_consents"] == []
 
 
@@ -261,7 +261,7 @@ async def test_oauth_newcomer_is_placed_gated_and_sent_to_the_consent_gate(tied_
         with patch("neos_agent.api.oauth._exchange_google_code", new=AsyncMock(return_value=google_user)):
             _, response = await app.asgi_client.get(
                 f"/api/v1/auth/oauth/google/callback?{urlencode({'code': 'auth-code', 'state': state})}",
-                cookies={"neos_oauth_transaction": state},
+                headers={"cookie": f"neos_oauth_transaction={state}"},
                 follow_redirects=False,
             )
         return response

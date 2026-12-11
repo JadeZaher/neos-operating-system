@@ -40,12 +40,12 @@ async def test_logout_ends_a_session_an_agent_token_references():
     app.ctx.settings = MagicMock(SESSION_SECRET=SECRET)
     app.ctx.db = factory
     app.blueprint(auth_api_bp)
-    cookies = {"neos_session": make_session_cookie(str(session_id), SECRET)}
+    headers = {"cookie": f"neos_session={make_session_cookie(str(session_id), SECRET)}"}
 
-    _, before = await app.asgi_client.get("/api/v1/auth/me", cookies=cookies)
+    _, before = await app.asgi_client.get("/api/v1/auth/me", headers=headers)
     assert before.status == 200
-    _, out = await app.asgi_client.post("/api/v1/auth/logout", cookies=cookies)
+    _, out = await app.asgi_client.post("/api/v1/auth/logout", headers=headers)
     assert out.status == 200
-    _, after = await app.asgi_client.get("/api/v1/auth/me", cookies=cookies)
+    _, after = await app.asgi_client.get("/api/v1/auth/me", headers=headers)
     assert after.status == 401
     await engine.dispose()

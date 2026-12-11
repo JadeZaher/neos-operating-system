@@ -31,8 +31,9 @@ async def test_disabled_user_cannot_create_auth_session(method):
             assert response.status == 403
         else:
             callback, cookies = _bound_callback(method, code="offline-fixture-code")
+            cookie_header = "; ".join(f"{k}={v}" for k, v in cookies.items())
             with patch(f"neos_agent.api.oauth._exchange_{method}_code", new=AsyncMock(return_value=FAKE_GOOGLE_USER)):
-                _, response = await app.asgi_client.get(callback, cookies=cookies, follow_redirects=False)
+                _, response = await app.asgi_client.get(callback, headers={"cookie": cookie_header}, follow_redirects=False)
             assert response.status == 302 and "account_unavailable" in response.headers["location"]
         assert not _cookie_header(response, "neos_session")
         async with factory() as session:

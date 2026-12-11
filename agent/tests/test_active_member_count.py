@@ -174,7 +174,7 @@ def _identity_text() -> list[str]:
     return leaked
 
 
-async def _session_cookie(world, name: str) -> dict[str, str]:
+async def _session_cookie_header(world, name: str) -> dict[str, str]:
     session_id = uuid.uuid4()
     async with world.db() as session:
         session.add(AuthSession(
@@ -182,7 +182,7 @@ async def _session_cookie(world, name: str) -> dict[str, str]:
             expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
         ))
         await session.commit()
-    return {"neos_session": make_session_cookie(str(session_id), SECRET)}
+    return {"cookie": f"neos_session={make_session_cookie(str(session_id), SECRET)}"}
 
 
 async def test_every_published_count_includes_only_active_members(world):
@@ -214,8 +214,8 @@ async def test_every_published_count_includes_only_active_members(world):
         assert "display_name" not in ethos.json and "did" not in ethos.json
 
     for who in ("ada", "bea"):
-        cookie = await _session_cookie(world, who)
-        _, me = await world.app.asgi_client.get("/api/v1/auth/me", cookies=cookie)
+        headers = await _session_cookie_header(world, who)
+        _, me = await world.app.asgi_client.get("/api/v1/auth/me", headers=headers)
         assert me.status == 200, me.text
         mine = next(item for item in me.json["ecosystems"] if item["name"] == "Harbor")
         assert mine["member_count"] == ACTIVE_COUNT
