@@ -55,6 +55,38 @@ calendar_api_bp = Blueprint("calendar_api", url_prefix="/api/v1/calendar")
 automations_api_bp = Blueprint("automations_api", url_prefix="/api/v1/automations")
 
 
+async def _validate_rule_action_config(
+    db,
+    user_id: uuid.UUID,
+    scope: str,
+    ecosystem_id: uuid.UUID | None,
+    action_type: str,
+    action_config: dict[str, Any],
+) -> None:
+    if action_type != "outbound_webhook":
+        return
+    raw_id = action_config.get("webhook_id")
+    if not isinstance(raw_id, str) or not raw_id.strip():
+        raise ApiError(400, "'action_config.webhook_id' is required for outbound_webhook rules")
+    try:
+        webhook_uuid = uuid.UUID(raw_id.strip())
+    except ValueError:
+        raise ApiError(400, "Invalid action_config.webhook_id") from None
+
+    from neos_agent.db.models.webhooks import OutboundWebhook
+
+    hook = await db.scalar(
+        select(OutboundWebhook).where(
+            OutboundWebhook.id == webhook_uuid,
+            OutboundWebhook.owner_user_id == user_id,
+            OutboundWebhook.scope == scope,
+        )
+    )
+    if hook is None or (scope == "ecosystem" and hook.ecosystem_id != ecosystem_id):
+        raise ApiError(400, "Selected webhook does not match this rule's owner and scope")
+    action_config["webhook_id"] = str(webhook_uuid)
+
+
 def _parse_iso_dt(value: str | None, field: str) -> _dt.datetime:
     if not value or not isinstance(value, str):
         raise ApiError(400, f"'{field}' is required (ISO-8601 datetime)")
@@ -848,6 +880,8 @@ async def create_automation_rule(request: Request):
         raw_action = body.get("action_config")
         if raw_action is not None and not isinstance(raw_action, dict):
             raise ApiError(400, "'action_config' must be an object")
+        resolved_action = dict(raw_action or {"channels": ["in_app"]})
+        await _validate_rule_action_config(db, user.id, scope, ecosystem_id, action_type, resolved_action)
 
         rule = AutomationRule(
             id=uuid.uuid4(),
@@ -859,7 +893,7 @@ async def create_automation_rule(request: Request):
             trigger_type=trigger_type,
             trigger_config=dict(raw_trigger or {}),
             action_type=action_type,
-            action_config=dict(raw_action or {"channels": ["in_app"]}),
+            action_config=resolved_action,
             enabled=bool(body.get("enabled", True)),
         )
         db.add(rule)
@@ -926,6 +960,10 @@ async def update_automation_rule(request: Request, rule_id: uuid.UUID):
             rule.action_config = dict(body["action_config"])
         if "enabled" in body:
             rule.enabled = bool(body["enabled"])
+
+        await _validate_rule_action_config(
+            db, user.id, rule.scope, rule.ecosystem_id, rule.action_type, dict(rule.action_config or {})
+        )
 
         await db.commit()
         return json(serialize_rule(rule))

@@ -444,6 +444,58 @@ async def fanout_pending(session, *, limit=50):
                     pass
             event.fanout_cursor = str(user_id)
         event.fanout_complete = len(recipients) <= 100
+        if not event.event_type.startswith("automation_"):
+            from neos_agent.services.outbound_webhooks import stage_webhook_deliveries
+
+            mapped_event = {
+                "proposal_created": "proposal.created",
+                "proposal.created": "proposal.created",
+                "proposal_entered_consent": "proposal.entered_consent",
+                "proposal.consent": "proposal.entered_consent",
+                "event_starting_soon": "event.starting_soon",
+                "event.starting_soon": "event.starting_soon",
+                "newcomer_joined": "newcomer.joined",
+                "member.joined": "newcomer.joined",
+            }.get(event.event_type, "notification.created")
+
+            if event.family == "messages" or event.audience_user_ids is not None:
+                # Private DMs and audience-restricted notices route ONLY to authorized personal webhooks.
+                for uid in recipients[:100]:
+                    await stage_webhook_deliveries(
+                        session,
+                        scope="personal",
+                        event_id=f"eng:{event.id}:{mapped_event}:u:{uid}",
+                        event_type=mapped_event,
+                        payload={
+                            "event": mapped_event,
+                            "engagement_event_id": str(event.id),
+                            "event_type": event.event_type,
+                            "family": event.family,
+                            "source_kind": event.source_kind,
+                            "source_id": str(event.source_id),
+                            "occurred_at": stamp(event.occurred_at),
+                        },
+                        owner_user_id=uid,
+                    )
+            elif event.fanout_complete and event.ecosystem_id is not None:
+                # Public/ecosystem governance events fan out once to subscribed ecosystem webhooks.
+                await stage_webhook_deliveries(
+                    session,
+                    scope="ecosystem",
+                    event_id=f"eng:{event.id}:{mapped_event}:eco:{event.ecosystem_id}",
+                    event_type=mapped_event,
+                    payload={
+                        "event": mapped_event,
+                        "engagement_event_id": str(event.id),
+                        "event_type": event.event_type,
+                        "family": event.family,
+                        "source_kind": event.source_kind,
+                        "source_id": str(event.source_id),
+                        "ecosystem_id": str(event.ecosystem_id),
+                        "occurred_at": stamp(event.occurred_at),
+                    },
+                    ecosystem_id=event.ecosystem_id,
+                )
     await session.flush()
     return {"events": len(events), "inbox_items": count}
 

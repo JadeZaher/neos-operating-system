@@ -116,6 +116,7 @@ from .charter_pool import (  # noqa: F401
     CircleCharterPetition,
     CircleCharterSolutionMark,
 )
+from .webhooks import OutboundWebhook, OutboundWebhookDelivery  # noqa: F401
 
 from sqlalchemy import select as _select
 from sqlalchemy.orm import column_property as _column_property
@@ -198,4 +199,5 @@ __all__ = [
     "ProposalAlternative", "ProposalTemplate", "ProposalTemperaturePoll",
     "AzoaEcosystemConfig", "AzoaMemberPreference", "AzoaAgreementBinding", "AzoaEnforcementOutbox", "AzoaActiveEffect",
     "CircleCharter", "CircleCharterMember", "CircleCharterSolutionMark", "CircleCharterPetition",
+    "OutboundWebhook", "OutboundWebhookDelivery",
 ]

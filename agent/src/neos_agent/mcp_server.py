@@ -1374,6 +1374,178 @@ async def bridge_promote_to_proposal(
 
 
 # ---------------------------------------------------------------------------
+# Feed crawl, notifications, calendar, automations & webhooks (authenticated)
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+async def crawl_ecosystem_feed(
+    ctx: Context,
+    ecosystem_id: str | None = None,
+    cursor: str | None = None,
+    limit: int = 20,
+) -> dict:
+    """Crawl recent governance and community activity visible to the owner.
+
+    When `ecosystem_id` is supplied, verifies membership first and returns
+    paginated events for that ecosystem; otherwise returns the caller's cross-ecosystem feed.
+    """
+    caller = await _caller(ctx)
+    clamped_limit = max(1, min(int(limit), 50))
+    from neos_agent.services import engagement as engagement_svc
+
+    async with _db()() as s:
+        target_eco: uuid.UUID | None = None
+        if ecosystem_id:
+            target_eco = _parse_ecosystem_id(ecosystem_id)
+            await _member(s, caller.user.id, target_eco)
+        return await engagement_svc.activity_page(
+            s,
+            caller.user.id,
+            ecosystem_id=target_eco,
+            cursor=cursor,
+            limit=clamped_limit,
+        )
+
+
+@mcp.tool()
+async def list_my_notifications(
+    ctx: Context,
+    unread_only: bool = False,
+    cursor: str | None = None,
+    limit: int = 20,
+) -> dict:
+    """List notifications in the owner's inbox, optionally filtered to unread items."""
+    caller = await _caller(ctx)
+    clamped_limit = max(1, min(int(limit), 50))
+    from neos_agent.services import engagement as engagement_svc
+
+    async with _db()() as s:
+        return await engagement_svc.inbox_page(
+            s,
+            caller.user.id,
+            unread=bool(unread_only),
+            cursor=cursor,
+            limit=clamped_limit,
+        )
+
+
+@mcp.tool()
+async def mark_notification_read(
+    inbox_id: str,
+    ctx: Context,
+    read: bool = True,
+) -> list[dict]:
+    """Mark an owned inbox notification item as read or unread."""
+    caller = await _caller(ctx)
+    try:
+        item_uuid = uuid.UUID(str(inbox_id))
+    except (ValueError, TypeError) as err:
+        raise ValueError("Invalid inbox_id UUID") from err
+
+    from neos_agent.services import engagement as engagement_svc
+
+    async with _db()() as s:
+        updated = await engagement_svc.mark_inbox(s, caller.user.id, [item_uuid], read=bool(read))
+        await s.commit()
+        return updated
+
+
+@mcp.tool()
+async def list_calendar_items(
+    ctx: Context,
+    ecosystem_id: str | None = None,
+    days_ahead: int = 30,
+) -> list[dict]:
+    """List upcoming governance calendar events and advice/consent/review deadlines for the owner."""
+    caller = await _caller(ctx)
+    bounded_days = max(1, min(int(days_ahead), 180))
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    end = now + timedelta(days=bounded_days)
+
+    from neos_agent.services.calendar import list_calendar_items as _list_calendar
+
+    async with _db()() as s:
+        eco_ids: list[uuid.UUID] | None = None
+        if ecosystem_id:
+            eco_uuid = _parse_ecosystem_id(ecosystem_id)
+            await _member(s, caller.user.id, eco_uuid)
+            eco_ids = [eco_uuid]
+        return await _list_calendar(
+            s,
+            user_id=caller.user.id,
+            start=now,
+            end=end,
+            ecosystem_ids=eco_ids,
+        )
+
+
+@mcp.tool()
+async def list_automation_rules(ctx: Context) -> list[dict]:
+    """List automation rules owned by the caller."""
+    caller = await _caller(ctx)
+    from neos_agent.db.models import AutomationRule
+    from neos_agent.services.automations import serialize_rule
+
+    async with _db()() as s:
+        rows = (
+            await s.scalars(
+                select(AutomationRule)
+                .where(AutomationRule.owner_user_id == caller.user.id)
+                .order_by(AutomationRule.created_at.desc())
+            )
+        ).all()
+        return [serialize_rule(r) for r in rows]
+
+
+@mcp.tool()
+async def preview_my_automation_rule(rule_id: str, ctx: Context) -> dict:
+    """Dry-run one of the caller's automation rules without triggering side effects."""
+    caller = await _caller(ctx)
+    try:
+        rule_uuid = uuid.UUID(str(rule_id))
+    except (ValueError, TypeError) as err:
+        raise ValueError("Invalid rule_id UUID") from err
+
+    from neos_agent.api.policy import can_administer_ecosystem
+    from neos_agent.db.models import AutomationRule
+    from neos_agent.services.automations import preview_automation_rule
+
+    async with _db()() as s:
+        rule = await s.scalar(
+            select(AutomationRule).where(
+                AutomationRule.id == rule_uuid,
+                AutomationRule.owner_user_id == caller.user.id,
+            )
+        )
+        if rule is None:
+            raise ValueError("Automation rule not found")
+        if rule.scope == "ecosystem" and rule.ecosystem_id is not None:
+            member = await _member(s, caller.user.id, rule.ecosystem_id)
+            if not can_administer_ecosystem(member, rule.ecosystem_id):
+                raise ValueError("Only ecosystem stewards may preview ecosystem automation rules")
+        return await preview_automation_rule(s, rule)
+
+
+@mcp.tool()
+async def list_outbound_webhooks(ctx: Context) -> list[dict]:
+    """List outbound webhook configurations owned by the caller (signing secrets omitted)."""
+    caller = await _caller(ctx)
+    from neos_agent.db.models.webhooks import OutboundWebhook
+    from neos_agent.services.outbound_webhooks import serialize_webhook
+
+    async with _db()() as s:
+        rows = (
+            await s.scalars(
+                select(OutboundWebhook)
+                .where(OutboundWebhook.owner_user_id == caller.user.id)
+                .order_by(OutboundWebhook.created_at.desc())
+            )
+        ).all()
+        return [serialize_webhook(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 

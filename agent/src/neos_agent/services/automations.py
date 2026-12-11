@@ -37,6 +37,7 @@ AUTOMATION_ACTIONS = frozenset({
     "send_notification",
     "create_event_alert",
     "digest_highlight",
+    "outbound_webhook",
 })
 
 
@@ -336,5 +337,47 @@ async def evaluate_due_alerts_and_rules(
         if rule_fired:
             rule.last_triggered_at = current
             rule.trigger_count = int(rule.trigger_count or 0) + 1
+            if rule.action_type == "outbound_webhook":
+                from neos_agent.db.models.webhooks import OutboundWebhook
+                from neos_agent.services.outbound_webhooks import stage_webhook_deliveries
+
+                raw_webhook_id = (rule.action_config or {}).get("webhook_id")
+                if not raw_webhook_id or not isinstance(raw_webhook_id, str):
+                    # Fail closed: outbound_webhook rules must bind an explicit webhook_id.
+                    continue
+                try:
+                    parsed_wid = uuid.UUID(raw_webhook_id)
+                except ValueError:
+                    continue
+
+                hook_stmt = select(OutboundWebhook).where(
+                    OutboundWebhook.id == parsed_wid,
+                    OutboundWebhook.owner_user_id == rule.owner_user_id,
+                    OutboundWebhook.scope == rule.scope,
+                )
+                if rule.scope == "ecosystem":
+                    hook_stmt = hook_stmt.where(OutboundWebhook.ecosystem_id == rule.ecosystem_id)
+                owned_hook = await session.scalar(hook_stmt)
+                if owned_hook is None:
+                    continue
+
+                await stage_webhook_deliveries(
+                    session,
+                    scope=rule.scope,
+                    event_id=f"automation:{rule.id}:{current.isoformat()}",
+                    event_type="automation.triggered",
+                    payload={
+                        "event": "automation.triggered",
+                        "rule_id": str(rule.id),
+                        "rule_name": rule.name,
+                        "trigger_type": rule.trigger_type,
+                        "ecosystem_id": str(rule.ecosystem_id) if rule.ecosystem_id else None,
+                        "matches": preview["matches"][:10],
+                        "triggered_at": current.isoformat() + "Z",
+                    },
+                    owner_user_id=rule.owner_user_id,
+                    ecosystem_id=rule.ecosystem_id if rule.scope == "ecosystem" else None,
+                    webhook_id=owned_hook.id,
+                )
 
     return {"fired_alerts": fired_alerts, "fired_rules": fired_rules}

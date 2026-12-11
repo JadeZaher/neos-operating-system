@@ -102,6 +102,7 @@ class Settings(BaseSettings):
     ENGAGEMENT_PUBLIC_URL: str = ""
     ENGAGEMENT_API_PUBLIC_URL: str = ""
     ENGAGEMENT_SIGNING_SECRET: str = ""
+    WEBHOOK_SECRET_KEY: str = ""
     ENGAGEMENT_WORKER_INTERVAL_SECONDS: float = Field(default=15, ge=1, le=300)
     ENGAGEMENT_SEND_TIMEOUT_SECONDS: float = Field(default=15, ge=1, le=30)
     RESEND_API_KEY: str = ""

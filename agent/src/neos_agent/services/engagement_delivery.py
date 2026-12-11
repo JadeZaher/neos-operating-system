@@ -710,6 +710,12 @@ async def run_engagement_cycle(factory, settings, transport, *, stop_event=None)
             break
         if not await dispatch_one(factory, settings, transport):
             break
+    try:
+        from neos_agent.services.outbound_webhooks import deliver_due_webhooks
+
+        await deliver_due_webhooks(factory, settings, batch_size=25)
+    except Exception as error:
+        logger.warning("Outbound webhook cycle failed (%s)", type(error).__name__)
 
 
 async def run_engagement_loop(app):

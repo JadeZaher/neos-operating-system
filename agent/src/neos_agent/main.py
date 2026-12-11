@@ -151,6 +151,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     from neos_agent.api.notifications import notifications_api_bp
     from neos_agent.api.engagement import engagement_api_bp
     from neos_agent.api.engagement_delivery import engagement_delivery_api_bp
+    from neos_agent.api.webhooks import webhooks_api_bp
     from neos_agent.api.communities import communities_api_bp
     from neos_agent.api.oauth import oauth_bp
     from neos_agent.api.orientation import orientation_api_bp
@@ -201,6 +202,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     app.blueprint(notifications_api_bp)
     app.blueprint(engagement_api_bp)
     app.blueprint(engagement_delivery_api_bp)
+    app.blueprint(webhooks_api_bp)
     app.blueprint(communities_api_bp)
     app.blueprint(oauth_bp)
     app.blueprint(orientation_api_bp)
