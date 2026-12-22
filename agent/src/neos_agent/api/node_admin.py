@@ -475,8 +475,13 @@ async def send_operator_message(request):
     email_skipped_no_contact = 0
     email_failed = 0
     if "email" in channels and recipient_ids:
-        from_addr = setting(request.app.ctx.settings, "RESEND_FROM", "") or "NEOS <notifications@neos.primusneo.com>"
-        timeout = min(30, max(1, float(setting(request.app.ctx.settings, "ENGAGEMENT_SEND_TIMEOUT_SECONDS", 15))))
+        settings_obj = getattr(request.app.ctx, "settings", None)
+        from_addr = (setting(settings_obj, "RESEND_FROM", "") if settings_obj else "") or "NEOS <notifications@neos.primusneo.com>"
+        raw_timeout = setting(settings_obj, "ENGAGEMENT_SEND_TIMEOUT_SECONDS", 15) if settings_obj else 15
+        try:
+            timeout = min(30.0, max(1.0, float(raw_timeout or 15)))
+        except (TypeError, ValueError):
+            timeout = 15.0
         html_body = (
             f"<div style='font-family:Inter,system-ui,sans-serif;max-width:600px;margin:0 auto;'>"
             f"<h2>{escape(subject)}</h2>"
@@ -485,7 +490,7 @@ async def send_operator_message(request):
             + "</div>"
         )
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), follow_redirects=False) as client:
-            transport = ProviderTransport(request.app.ctx.settings, client)
+            transport = ProviderTransport(settings_obj, client)
             for uid in recipient_ids:
                 dest = email_map.get(uid)
                 if not dest:
@@ -498,10 +503,13 @@ async def send_operator_message(request):
                     "text": message_body + (f"\n\n{link_url}" if link_url else ""),
                     "html": html_body,
                 }
-                res = await transport.send("email", payload, f"opmsg-{uuid.uuid4().hex}")
-                if res.status == "accepted":
-                    email_sent += 1
-                else:
+                try:
+                    res = await transport.send("email", payload, f"opmsg-{uuid.uuid4().hex}")
+                    if res.status == "accepted":
+                        email_sent += 1
+                    else:
+                        email_failed += 1
+                except Exception:
                     email_failed += 1
 
     return json({
