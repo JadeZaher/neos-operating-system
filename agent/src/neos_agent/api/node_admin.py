@@ -474,7 +474,7 @@ async def send_operator_message(request):
     email_sent = 0
     email_skipped_no_contact = 0
     email_failed = 0
-    if "email" in channels and recipients:
+    if "email" in channels and recipient_ids:
         from_addr = setting(request.app.ctx.settings, "RESEND_FROM", "") or "NEOS <notifications@neos.primusneo.com>"
         timeout = min(30, max(1, float(setting(request.app.ctx.settings, "ENGAGEMENT_SEND_TIMEOUT_SECONDS", 15))))
         html_body = (
@@ -486,8 +486,8 @@ async def send_operator_message(request):
         )
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), follow_redirects=False) as client:
             transport = ProviderTransport(request.app.ctx.settings, client)
-            for u in recipients:
-                dest = email_map.get(u.id)
+            for uid in recipient_ids:
+                dest = email_map.get(uid)
                 if not dest:
                     email_skipped_no_contact += 1
                     continue
