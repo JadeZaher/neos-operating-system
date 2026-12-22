@@ -48,6 +48,7 @@ from .guards import authenticated, caller_in, reachable_ecosystem_ids
 from .helpers import get_ecosystem_ids, get_authorized_ecosystem_ids, apply_ecosystem_name_filter, build_search_filter, parse_body, parse_json_object, parse_pagination, serialize_shared_ecosystem_ids, str_field, validate_body
 from .policy import can_conduct_agreement_ceremony, can_register_agreement, is_active_member_in, is_steward_in
 from neos_agent.auth.ecosystem_scope import restrict_to_ecosystems
+from neos_agent.services.mentions import notify_mentions
 from neos_agent.services.agreement_consent import (
     agreement_consent_summary,
     missing_agreement_consents,
@@ -683,6 +684,18 @@ async def create_agreement(request: Request):
         db.add(agreement)
         await db.flush()
         await synchronize_agreement_requirements(db, agreement)
+        actor_user = getattr(request.ctx, "user", None)
+        await notify_mentions(
+            db,
+            text=f"{agreement.title}\n{agreement.text or ''}",
+            source_kind="agreement",
+            source_id=agreement.id,
+            title=agreement.title,
+            ecosystem_id=agreement.ecosystem_id,
+            actor_user_id=actor_user.id if actor_user else None,
+            settings=getattr(request.app.ctx, "settings", None),
+            link_url=f"{getattr(getattr(request.app.ctx, 'settings', None), 'FRONTEND_URL', 'https://neos.primusneo.com')}/agreements/{agreement.id}",
+        )
         await db.commit()
 
         agreement = await _reload_for_detail(db, agreement.id)
