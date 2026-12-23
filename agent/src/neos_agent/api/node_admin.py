@@ -14,6 +14,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from neos_agent.api.errors import ApiError
+from neos_agent.config import get_settings
 from neos_agent.api.helpers import parse_body
 from neos_agent.api.schemas.node_admin import NodeAdminGrantRequest, NodeAdminRevokeRequest, SupportCommandRequest, SupportInspectRequest
 from neos_agent.db.models import Ecosystem, Member, NodeAdmin, NodeAdminAction, NodeAdminSnapshot, User
@@ -475,9 +476,9 @@ async def send_operator_message(request):
     email_skipped_no_contact = 0
     email_failed = 0
     if "email" in channels and recipient_ids:
-        settings_obj = getattr(request.app.ctx, "settings", None)
-        from_addr = (setting(settings_obj, "RESEND_FROM", "") if settings_obj else "") or "NEOS <notifications@neos.primusneo.com>"
-        raw_timeout = setting(settings_obj, "ENGAGEMENT_SEND_TIMEOUT_SECONDS", 15) if settings_obj else 15
+        settings_obj = getattr(request.app.ctx, "settings", None) or get_settings()
+        from_addr = setting(settings_obj, "RESEND_FROM", "") or "NEOS <notifications@neos.primusneo.com>"
+        raw_timeout = setting(settings_obj, "ENGAGEMENT_SEND_TIMEOUT_SECONDS", 15)
         try:
             timeout = min(30.0, max(1.0, float(raw_timeout or 15)))
         except (TypeError, ValueError):
