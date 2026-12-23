@@ -504,7 +504,7 @@ async def send_operator_message(request):
                     "html": html_body,
                 }
                 try:
-                    res = await transport.send("email", payload, f"opmsg-{uuid.uuid4().hex}")
+                    res = await transport._email(payload, f"opmsg-{uuid.uuid4().hex}")
                     if res.status == "accepted":
                         email_sent += 1
                     else:
