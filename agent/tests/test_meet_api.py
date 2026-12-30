@@ -245,3 +245,26 @@ def test_ics_invite_and_recap_email_rendering():
     assert "Let us ratify the shared budget." in text_body
     assert "Post share: Treasury spreadsheet" in text_body
     assert "aud-123" in html_body
+
+
+def test_fast_voice_command_parser():
+    from neos_agent.services.meet_voice import parse_fast_voice_command
+
+    eco = str(uuid.uuid4())
+    dom = parse_fast_voice_command("Hey NEOS, create domain Treasury with purpose managing shared funds", ecosystem_id=eco)
+    assert len(dom) == 1 and dom[0]["mcp_tool_name"] == "create_domain"
+    assert dom[0]["mcp_arguments"]["name"] == "Treasury"
+
+    aud = parse_fast_voice_command("run governance audit on Q4 consent", ecosystem_id=eco)
+    assert len(aud) == 1 and aud[0]["mcp_tool_name"] == "create_governance_health_audit"
+
+    node_aud = parse_fast_voice_command("show node admin audit", ecosystem_id=eco)
+    assert len(node_aud) == 1 and node_aud[0]["mcp_tool_name"] == "list_node_admin_audit"
+
+    act = parse_fast_voice_command("move proposal prop 42 to consent", ecosystem_id=eco)
+    assert len(act) == 1 and act[0]["mcp_tool_name"] == "transition_proposal"
+    assert act[0]["mcp_arguments"]["proposal_id"] == "PROP-42"
+    assert act[0]["mcp_arguments"]["status"] == "consent"
+
+    join = parse_fast_voice_command("join this ecosystem", ecosystem_id=eco)
+    assert len(join) == 1 and join[0]["mcp_tool_name"] == "join_ecosystem"

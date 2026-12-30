@@ -53,10 +53,12 @@ from neos_agent.db.models import (
     AuthSession,
     BridgeDraftConfirmation,
     DecisionRecord,
+    Domain,
     Ecosystem,
     EcosystemBridgeLink,
     GovernanceHealthAudit,
     Member,
+    NodeAdminAction,
     MemberBridgeLink,
     Proposal,
     TestReport,
@@ -1537,18 +1539,26 @@ async def create_governance_health_audit(
     overall_health: str = "healthy",
 ) -> dict:
     """Create a Layer VII Governance Health Audit draft for an ecosystem."""
+    from neos_agent.api import policy
+    from neos_agent.services import health as health_svc
+
     caller = await _caller(ctx)
     eco_uuid = uuid.UUID(ecosystem_id)
     async with _db()() as s:
-        member = await _participant(s, caller.user_id, eco_uuid)
+        member = await _participant(s, caller.user.id, eco_uuid)
+        independent = await health_svc.has_independent_member(s, eco_uuid)
+        if not policy.can_record_audit(member, eco_uuid, has_independent_member=independent):
+            raise PermissionError("Independent non-steward member required to record a governance health audit")
         audit = GovernanceHealthAudit(
             id=uuid.uuid4(),
             ecosystem_id=eco_uuid,
             audit_id=f"GHA-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
             audit_date=date.today(),
             auditor=member.display_name,
+            auditor_ids=[str(member.id)],
             audit_scope=audit_scope[:255],
             findings=findings,
+            capture_risk_indicators={},
             overall_health=overall_health[:50],
             status="draft",
         )
@@ -1562,6 +1572,174 @@ async def create_governance_health_audit(
             "overall_health": audit.overall_health,
             "status": audit.status,
         }
+
+
+@mcp.tool()
+async def create_domain(
+    ecosystem_id: str,
+    name: str,
+    purpose: str,
+    ctx: Context,
+    domain_slug: str | None = None,
+) -> dict:
+    """Create a new governance Domain inside an ecosystem (steward/mod+ only)."""
+    from neos_agent.api import policy
+
+    caller = await _caller(ctx)
+    eco_uuid = uuid.UUID(ecosystem_id)
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        if not policy.can_create_domain(member):
+            raise PermissionError("Steward (mod+) role required to create a governance domain")
+        clean_slug = (domain_slug or name).strip().lower().replace(" ", "-")[:80]
+        dom_key = f"{clean_slug}-{uuid.uuid4().hex[:4]}"
+        dom = Domain(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_uuid,
+            domain_id=dom_key,
+            name=name.strip()[:200],
+            purpose=purpose.strip(),
+            version="1.0",
+            status="active",
+            current_steward=member.display_name,
+            steward_id=member.id,
+            created_by=member.display_name,
+            version_fingerprint=generate_fingerprint(dom_key, purpose.strip(), "1.0", "active"),
+        )
+        s.add(dom)
+        await s.commit()
+        return {
+            "id": str(dom.id),
+            "domain_id": dom.domain_id,
+            "name": dom.name,
+            "purpose": dom.purpose,
+            "status": dom.status,
+            "ecosystem_id": str(dom.ecosystem_id),
+        }
+
+
+@mcp.tool()
+async def update_domain(
+    domain_id: str,
+    ctx: Context,
+    purpose: str | None = None,
+    status: str | None = None,
+) -> dict:
+    """Update a governance Domain's purpose or status (enforces domain steward/authority policy)."""
+    from neos_agent.api import policy
+
+    caller = await _caller(ctx)
+    async with _db()() as s:
+        dom = await _resolve(s, Domain, domain_id, "domain_id")
+        if dom is None:
+            raise ValueError(f"Domain not found: {domain_id}")
+        member = await _participant(s, caller.user.id, dom.ecosystem_id)
+        if not policy.can_edit_domain(member, dom):
+            raise PermissionError("Domain steward or ecosystem steward role required to edit domain")
+        if status is not None and status.strip() != dom.status:
+            if not policy.can_change_domain_authority(member, dom):
+                raise PermissionError("Independent ecosystem steward required to change domain status")
+            if status.strip() not in {"active", "archived", "paused"}:
+                raise ValueError("status must be active, paused, or archived")
+            dom.status = status.strip()
+        if purpose is not None and purpose.strip():
+            dom.purpose = purpose.strip()
+        dom.version_fingerprint = generate_fingerprint(dom.domain_id, dom.purpose or "", dom.version, dom.status)
+        await s.commit()
+        return {
+            "id": str(dom.id),
+            "domain_id": dom.domain_id,
+            "name": dom.name,
+            "purpose": dom.purpose,
+            "status": dom.status,
+        }
+
+
+@mcp.tool()
+async def update_ecosystem_settings(
+    ecosystem_id: str,
+    ctx: Context,
+    description: str | None = None,
+    mission: str | None = None,
+    tagline: str | None = None,
+) -> dict:
+    """Update ecosystem description, mission, or tagline (ecosystem administrator only)."""
+    from neos_agent.api import policy
+
+    caller = await _caller(ctx)
+    eco_uuid = uuid.UUID(ecosystem_id)
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        if not policy.can_administer_ecosystem(member, eco_uuid):
+            raise PermissionError("Ecosystem administrator role required")
+        eco = await s.get(Ecosystem, eco_uuid)
+        if eco is None:
+            raise ValueError("Ecosystem not found")
+        if description is not None and hasattr(eco, "description"):
+            eco.description = description.strip()
+        if mission is not None and hasattr(eco, "mission"):
+            eco.mission = mission.strip()
+        if tagline is not None and hasattr(eco, "tagline"):
+            eco.tagline = tagline.strip()
+        await s.commit()
+        return {
+            "id": str(eco.id),
+            "name": eco.name,
+            "description": getattr(eco, "description", None),
+            "mission": getattr(eco, "mission", None),
+            "tagline": getattr(eco, "tagline", None),
+        }
+
+
+@mcp.tool()
+async def list_node_admin_audit(ctx: Context, limit: int = 10) -> list[dict]:
+    """List recent immutable NodeAdmin audit actions (NodeAdmin operator tool)."""
+    from neos_agent.services import node_admin
+
+    caller = await _caller(ctx)
+    clamped = max(1, min(int(limit or 10), 50))
+    async with _db()() as s:
+        await node_admin.authorize(s, caller.user.id, locked=False)
+        rows = (
+            await s.scalars(
+                select(NodeAdminAction)
+                .order_by(NodeAdminAction.created_at.desc())
+                .limit(clamped)
+            )
+        ).all()
+        return [node_admin.serialize_audit(r) for r in rows]
+
+
+@mcp.tool()
+async def node_operator_inspect_resource(
+    resource_type: str,
+    resource_id: str,
+    ctx: Context,
+) -> dict:
+    """Inspect an allowlisted platform resource as an audited NodeAdmin operator (fail-closed)."""
+    from neos_agent.services import node_admin
+
+    caller = await _caller(ctx)
+    try:
+        return await node_admin.inspect_resource(
+            _db(),
+            caller.user.id,
+            resource_type,
+            resource_id,
+            "Technical support",
+            source="agent",
+        )
+    except ApiError as exc:
+        await node_admin.log_failure(
+            _db(),
+            caller.user.id,
+            "inspect",
+            resource_type,
+            resource_id,
+            outcome="denied" if exc.status in {401, 403} else "failed",
+            source="agent",
+        )
+        raise ValueError(exc.message) from exc
 
 
 @mcp.tool()

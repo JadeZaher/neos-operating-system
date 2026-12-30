@@ -77,7 +77,12 @@ def _serialize_segment(seg: MeetingTranscriptSegment) -> dict:
     }
 
 
-def _serialize_draft(draft: MeetingActionDraft) -> dict:
+def _serialize_draft(draft: MeetingActionDraft, *, viewer_user_id: uuid.UUID | None = None) -> dict:
+    hide_result = (
+        draft.mcp_tool_name == "node_operator_inspect_resource"
+        and viewer_user_id is not None
+        and viewer_user_id != draft.target_user_id
+    )
     return {
         "id": str(draft.id),
         "meeting_session_id": str(draft.meeting_session_id),
@@ -90,12 +95,23 @@ def _serialize_draft(draft: MeetingActionDraft) -> dict:
         "summary": draft.summary,
         "source_segment_ids": draft.source_segment_ids,
         "status": draft.status,
-        "result_payload": draft.result_payload,
+        "result_payload": None if hide_result else draft.result_payload,
         "error_message": draft.error_message,
         "confirmed_by_user_id": str(draft.confirmed_by_user_id) if draft.confirmed_by_user_id else None,
         "executed_at": draft.executed_at.isoformat() if draft.executed_at else None,
         "created_at": draft.created_at.isoformat() if draft.created_at else None,
     }
+
+
+def _extract_mcp_error(mcp_result: dict) -> str | None:
+    if mcp_result.get("needs_confirmation"):
+        return str(mcp_result["needs_confirmation"])
+    for item in mcp_result.get("content") or []:
+        if isinstance(item, dict) and item.get("text"):
+            return str(item["text"])[:500]
+        if isinstance(item, str) and item.strip():
+            return item.strip()[:500]
+    return "MCP tool execution failed"
 
 
 def _verify_worker_auth(request: Request) -> bool:
@@ -285,6 +301,12 @@ async def _stage_and_maybe_execute_draft(
     ms = await session.get(MeetingSession, session_id)
     if ms is None:
         return None, "Meeting session not found", 404
+    if ms.status != "live":
+        return None, "Meeting session has already ended", 409
+
+    # Enforce ecosystem_id scope match to prevent cross-ecosystem spoofing
+    if "ecosystem_id" in arguments and str(arguments["ecosystem_id"]) != str(ms.ecosystem_id):
+        return None, "Tool arguments ecosystem_id does not match this meeting's ecosystem", 403
 
     member = await session.scalar(
         select(Member).where(Member.user_id == target_user_id, Member.ecosystem_id == ms.ecosystem_id)
@@ -327,6 +349,8 @@ async def _stage_and_maybe_execute_draft(
             )
             draft.status = "failed" if mcp_result.get("is_error") else "executed"
             draft.result_payload = mcp_result
+            if draft.status == "failed":
+                draft.error_message = _extract_mcp_error(mcp_result)
             draft.executed_at = naive_utc_now()
             if draft.status == "executed":
                 await source_event(
@@ -338,7 +362,8 @@ async def _stage_and_maybe_execute_draft(
                     actor_user_id=target_user_id,
                 )
         except Exception as exc:
-            logger.warning("Tier-1 audited A2A auto-log failed for draft %s; leaving pending: %s", draft.id, exc)
+            logger.warning("Tier-1 audited A2A auto-log failed for draft %s: %s", draft.id, exc)
+            draft.status = "failed"
             draft.error_message = str(exc)
         await session.commit()
     else:
@@ -527,17 +552,20 @@ async def email_event_ics_invite(request: Request, event_id: uuid.UUID):
 
         from neos_agent.db.models import EventRsvp
 
-        rsvp_uids = list(
-            (
-                await session.scalars(
-                    select(EventRsvp.user_id).where(
-                        EventRsvp.event_id == event.id,
-                        EventRsvp.status.in_(("going", "maybe")),
+        if member is None:
+            recipients = {user.id}
+        else:
+            rsvp_uids = list(
+                (
+                    await session.scalars(
+                        select(EventRsvp.user_id).where(
+                            EventRsvp.event_id == event.id,
+                            EventRsvp.status.in_(("going", "maybe")),
+                        )
                     )
-                )
-            ).all()
-        )
-        recipients = set(rsvp_uids) | {user.id}
+                ).all()
+            )
+            recipients = set(rsvp_uids) | {user.id}
         origin = f"{request.scheme}://{request.host}" if request.host else ""
         meeting_url = resolve_meeting_url(event.id, request_origin=origin)
         delivery = await send_event_ics_invite_emails(
@@ -546,7 +574,8 @@ async def email_event_ics_invite(request: Request, event_id: uuid.UUID):
             recipient_user_ids=recipients,
             meeting_url=meeting_url,
         )
-        return json({"invite": delivery, "meeting_url": meeting_url})
+        safe_delivery = {k: v for k, v in delivery.items() if k != "recipients"}
+        return json({"invite": safe_delivery, "meeting_url": meeting_url})
 
 
 @meet_api_bp.post("/events/<event_id:uuid>/join")
@@ -694,11 +723,12 @@ async def get_meeting_session(request: Request, session_id: uuid.UUID):
             )
         ).scalars().all()
 
+        visible_drafts = [d for d in draft_rows if member is not None or d.target_user_id == user.id]
         return json(
             {
                 "session": _serialize_session(ms),
                 "segments": [_serialize_segment(s) for s in seg_rows],
-                "drafts": [_serialize_draft(d) for d in draft_rows],
+                "drafts": [_serialize_draft(d, viewer_user_id=user.id) for d in visible_drafts],
             }
         )
 
@@ -719,9 +749,12 @@ async def update_meeting_session(request: Request, session_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == ms.ecosystem_id)
         )
-        event = await session.get(GovernanceEvent, ms.event_id)
-        if member is None and not (event and event.is_join_event):
-            return json({"error": "Ecosystem membership required"}, status=403)
+        if member is None:
+            return json({"error": "Ecosystem membership required to manage meeting settings"}, status=403)
+        from neos_agent.api.policy import can_administer_ecosystem
+
+        if ms.started_by_user_id != user.id and not can_administer_ecosystem(member, ms.ecosystem_id):
+            return json({"error": "Meeting host or ecosystem steward required"}, status=403)
 
         if isinstance(body.get("transcript_enabled"), bool):
             ms.transcript_enabled = body["transcript_enabled"]
@@ -772,6 +805,8 @@ async def append_member_segment(request: Request, session_id: uuid.UUID):
         event = await session.get(GovernanceEvent, ms.event_id)
         if member is None and not (event and event.is_join_event):
             return json({"error": "Ecosystem membership required"}, status=403)
+        if ms.status != "live":
+            return json({"error": "Meeting session has already ended"}, status=409)
         if not ms.transcript_enabled:
             return json({"persisted": False, "reason": "transcript_disabled"}, status=200)
 
@@ -831,6 +866,136 @@ async def stage_member_draft(request: Request, session_id: uuid.UUID):
         return json({"draft": _serialize_draft(draft)}, status=201)
 
 
+@meet_api_bp.post("/sessions/<session_id:uuid>/voice-command")
+async def handle_voice_command(request: Request, session_id: uuid.UUID):
+    """POST /api/v1/meet/sessions/:session_id/voice-command -- Drive the NEOS agent by voice.
+
+    1. Persists the speaker-attributed transcript segment (when transcript_enabled=True).
+    2. Parses governance, domain, onboarding, or NodeAdmin operator intents (fast-path + LiteLLM).
+    3. Stages Tier 2 actions for 1-tap Confirm or auto-runs Tier 1 read/advice via audited A2A/MCP.
+    4. Returns a concise spoken confirmation (`agent_reply`) for optional TTS feedback.
+    """
+    from neos_agent.services.meet_voice import parse_voice_utterance
+
+    user, err = require_auth_user(request)
+    if err:
+        return err
+
+    body = parse_json_object(request)
+    text_val = (str_field(body, "text") or "").strip()
+    if not text_val:
+        return json({"error": "text is required"}, status=400)
+
+    async with request.app.ctx.db() as session:
+        ms = await session.get(MeetingSession, session_id)
+        if ms is None:
+            return json({"error": "Meeting session not found"}, status=404)
+        if ms.status != "live":
+            return json({"error": "Meeting session has already ended"}, status=409)
+        event = await session.get(GovernanceEvent, ms.event_id)
+        member = await session.scalar(
+            select(Member).where(Member.user_id == user.id, Member.ecosystem_id == ms.ecosystem_id)
+        )
+        if member is None and not (event and event.is_join_event):
+            return json({"error": "Ecosystem membership required"}, status=403)
+
+        speaker_name = (
+            getattr(member, "display_name", None)
+            or getattr(user, "display_name", None)
+            or getattr(user, "username", None)
+            or str(user.id)
+        )
+
+        seg_data = None
+        seg_ids: list[str] = []
+        if ms.transcript_enabled:
+            max_seq = await session.scalar(
+                select(func.coalesce(func.max(MeetingTranscriptSegment.sequence_num), 0)).where(
+                    MeetingTranscriptSegment.meeting_session_id == ms.id
+                )
+            )
+            seg = MeetingTranscriptSegment(
+                id=uuid.uuid4(),
+                meeting_session_id=ms.id,
+                sequence_num=int(max_seq or 0) + 1,
+                user_id=user.id,
+                member_id=member.id if member else None,
+                speaker_name=speaker_name[:200],
+                text=text_val,
+            )
+            session.add(seg)
+            await session.commit()
+            seg_data = _serialize_segment(seg)
+            seg_ids = [str(seg.id)]
+
+        recent_rows = (
+            await session.scalars(
+                select(MeetingTranscriptSegment)
+                .where(MeetingTranscriptSegment.meeting_session_id == ms.id)
+                .order_by(MeetingTranscriptSegment.sequence_num.desc())
+                .limit(6)
+            )
+        ).all()
+        recent_context = [f"{r.speaker_name}: {r.text}" for r in reversed(recent_rows)]
+
+        speaker_ctx = {
+            "neos_user_id": str(user.id),
+            "member_id": str(member.id) if member else None,
+            "ecosystem_id": str(ms.ecosystem_id),
+            "meeting_session_id": str(ms.id),
+            "linked_record_kind": event.linked_record_kind if event else None,
+            "linked_record_id": str(event.linked_record_id) if (event and event.linked_record_id) else None,
+            "speaker_name": speaker_name,
+        }
+        actions = await parse_voice_utterance(
+            text=text_val,
+            speaker=speaker_ctx,
+            recent_context=recent_context,
+        )
+
+        staged_drafts: list[dict] = []
+        for action in actions:
+            tool_name = action.get("mcp_tool_name")
+            arguments = action.get("mcp_arguments")
+            if not tool_name or not isinstance(arguments, dict):
+                continue
+            try:
+                classify_tool_tier(tool_name)
+            except ValueError:
+                continue
+            draft, err_msg, _ = await _stage_and_maybe_execute_draft(
+                session,
+                session_id=ms.id,
+                target_user_id=user.id,
+                tool_name=tool_name,
+                arguments=arguments,
+                summary=str(action.get("summary") or tool_name)[:500],
+                source_segment_ids=seg_ids,
+            )
+            if draft is not None and not err_msg:
+                staged_drafts.append(_serialize_draft(draft))
+
+        if staged_drafts:
+            first = staged_drafts[0]
+            if first["status"] == "executed":
+                agent_reply = f"Done — {first['summary']}."
+            elif first["status"] == "failed":
+                agent_reply = f"Could not execute {first['summary']}: {first.get('error_message') or 'permission or gate check failed'}."
+            else:
+                agent_reply = f"Staged {first['summary']}. Tap Confirm to execute."
+        else:
+            agent_reply = "Logged to transcript." if seg_data else "Heard."
+
+        return json(
+            {
+                "segment": seg_data,
+                "drafts": staged_drafts,
+                "agent_reply": agent_reply,
+            },
+            status=200,
+        )
+
+
 @meet_api_bp.post("/drafts/<draft_id:uuid>/confirm")
 async def confirm_meeting_draft(request: Request, draft_id: uuid.UUID):
     """POST /api/v1/meet/drafts/:draft_id/confirm -- Speaker 1-tap confirms and executes audited A2A MCP action."""
@@ -865,6 +1030,8 @@ async def confirm_meeting_draft(request: Request, draft_id: uuid.UUID):
             )
             draft.status = "failed" if mcp_result.get("is_error") else "executed"
             draft.result_payload = mcp_result
+            if draft.status == "failed":
+                draft.error_message = _extract_mcp_error(mcp_result)
             draft.confirmed_by_user_id = user.id
             draft.executed_at = naive_utc_now()
             if draft.status == "executed":
@@ -921,6 +1088,8 @@ async def internal_append_segment(request: Request, session_id: uuid.UUID):
         ms = await session.get(MeetingSession, session_id)
         if ms is None:
             return json({"error": "Meeting session not found"}, status=404)
+        if ms.status != "live":
+            return json({"error": "Meeting session has already ended"}, status=409)
         if not ms.transcript_enabled:
             return json({"persisted": False, "reason": "transcript_disabled"}, status=200)
 
@@ -981,3 +1150,4 @@ async def internal_stage_draft(request: Request, session_id: uuid.UUID):
         if err_msg:
             return json({"error": err_msg}, status=err_status)
         return json({"draft": _serialize_draft(draft)}, status=201)
+

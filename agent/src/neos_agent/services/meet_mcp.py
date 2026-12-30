@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 # Tier 1: Non-destructive advice/notes — may auto-execute in "tiered" mode.
 AUTO_LOG_TOOLS: frozenset[str] = frozenset({
     "record_proposal_advice",
+    "list_node_admin_audit",
 })
 
 # Tier 2: Proposals, consent, agreements, and shares/needs — always require 1-tap Confirm.
@@ -50,6 +51,10 @@ CONFIRM_REQUIRED_TOOLS: frozenset[str] = frozenset({
     "review_collaboration",
     "join_ecosystem",
     "create_governance_health_audit",
+    "create_domain",
+    "update_domain",
+    "update_ecosystem_settings",
+    "node_operator_inspect_resource",
 })
 
 ALLOWED_MEETING_TOOLS: frozenset[str] = AUTO_LOG_TOOLS | CONFIRM_REQUIRED_TOOLS
@@ -61,6 +66,7 @@ CONFIRM_PARAM_TOOLS: frozenset[str] = frozenset({
     "transition_agreement",
     "transition_proposal",
     "respond_to_share_need",
+    "update_share_need_status",
     "end_collaboration",
     "join_ecosystem",
 })
@@ -125,8 +131,16 @@ async def call_neos_mcp_tool(
                 pass
         parsed_items.append(dumped)
 
+    needs_confirm_msg: str | None = None
+    for item in parsed_items:
+        if isinstance(item, dict) and item.get("needs_confirmation"):
+            needs_confirm_msg = str(item["needs_confirmation"])
+            break
+
+    is_err = bool(getattr(result, "isError", False)) or (needs_confirm_msg is not None)
     return {
-        "is_error": bool(getattr(result, "isError", False)),
+        "is_error": is_err,
+        "needs_confirmation": needs_confirm_msg,
         "content": parsed_items,
     }
 
@@ -219,26 +233,23 @@ async def execute_a2a_governance_action(
     # Fail-closed NodeAdmin authorization & support lock
     system_actor = await node_admin.authorize(db, system_user_id, locked=True)
 
-    # Prefer the attributed member's live session so MCP enforces their exact ecosystem role/ACT gates;
-    # fall back to the audited NodeAdmin system user's ephemeral session when acting purely via A2A.
-    try:
-        token_row, raw_token, ephemeral_session = await _mint_ephemeral_token(
-            db,
-            user_id=on_behalf_of_user_id,
-            auth_session_id=on_behalf_of_auth_session_id,
-            label=f"a2a-meet:{tool_name}",
-            allow_system_session=False,
-        )
-        token_principal_id = on_behalf_of_user_id
-    except PermissionError:
-        token_row, raw_token, ephemeral_session = await _mint_ephemeral_token(
-            db,
-            user_id=system_actor.id,
-            auth_session_id=None,
-            label=f"a2a-sys:{tool_name}",
-            allow_system_session=True,
-        )
-        token_principal_id = system_actor.id
+    # NEVER escalate to system_actor as the MCP token principal!
+    # Always mint the ephemeral token strictly for on_behalf_of_user_id so MCP
+    # enforces the speaker's exact role, ACT gates, and NodeAdmin permissions.
+    from neos_agent.db.models import User
+
+    speaker_user = await db.get(User, on_behalf_of_user_id)
+    if speaker_user is None or speaker_user.disabled_at is not None:
+        raise PermissionError("Speaker account is unavailable or disabled")
+
+    token_row, raw_token, ephemeral_session = await _mint_ephemeral_token(
+        db,
+        user_id=on_behalf_of_user_id,
+        auth_session_id=on_behalf_of_auth_session_id,
+        label=f"a2a-meet:{tool_name}",
+        allow_system_session=(not explicit_confirm and tier == "auto_log"),
+    )
+    token_principal_id = on_behalf_of_user_id
 
     call_args = dict(arguments)
     if explicit_confirm and tool_name in CONFIRM_PARAM_TOOLS:

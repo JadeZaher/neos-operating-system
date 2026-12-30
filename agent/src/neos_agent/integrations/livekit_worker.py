@@ -36,13 +36,18 @@ Allowed mcp_tool_name values:
 - Tier 1 (auto-log non-destructive advice):
   - "record_proposal_advice": {"proposal_id": str, "advice_text": str}
 - Tier 2 (staged for 1-tap speaker confirmation):
-  - "create_proposal": {"ecosystem_id": str, "title": str, "proposal_type": str, "body": str}
+  - "create_proposal": {"ecosystem_id": str, "title": str, "type": str, "proposed_change": str}
   - "submit_proposal_consent": {"proposal_id": str, "position": "consent"|"stand_aside"|"objection", "objection_text": str|null}
-  - "transition_proposal": {"proposal_id": str, "target_status": str, "reason": str}
+  - "transition_proposal": {"proposal_id": str, "status": str, "note": str}
   - "create_agreement": {"ecosystem_id": str, "title": str, "type": str, "text": str}
   - "attest_agreement_consent": {"agreement_id": str, "attestation": str}
   - "transition_agreement": {"agreement_id": str, "status": str, "evidence": str}
   - "create_governance_health_audit": {"ecosystem_id": str, "audit_scope": str, "findings": str, "overall_health": "healthy"|"attention_needed"|"at_risk"}
+  - "create_domain": {"ecosystem_id": str, "name": str, "purpose": str}
+  - "update_domain": {"domain_id": str, "purpose": str|null, "status": "active"|"paused"|"archived"|null}
+  - "update_ecosystem_settings": {"ecosystem_id": str, "description": str|null, "mission": str|null, "tagline": str|null}
+  - "list_node_admin_audit": {"limit": int}
+  - "node_operator_inspect_resource": {"resource_type": str, "resource_id": str}
   - "join_ecosystem": {"ecosystem_id": str}
   - "post_share_need": {"domain": str, "type": "share"|"need", "title": str, "description": str}
   - "respond_to_share_need": {"post": str, "message": str}
@@ -131,15 +136,37 @@ async def extract_governance_actions(
     text: str,
     recent_context: list[str],
 ) -> list[dict[str, Any]]:
-    """Use LiteLLM (same AI_* env vars as neos-api) to detect governance actions in speech."""
-    api_key = os.environ.get("AI_API_KEY") or os.environ.get("OPENROUTER_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    """OpenRouter / LiteLLM fallback for natural-language governance intent extraction."""
+    import re
+    import litellm
+
+    api_key = ""
+    model = ""
+    base_url = "https://openrouter.ai/api/v1"
+    provider = "openrouter"
+    timeout_sec = 6.0
+
+    try:
+        from neos_agent.config import get_settings
+
+        s = get_settings()
+        api_key = s.AI_API_KEY or ""
+        model = s.AI_DECISION_MODEL or s.AI_MODEL or ""
+        base_url = s.AI_BASE_URL or base_url
+        provider = (s.AI_PROVIDER or "openrouter").lower()
+        timeout_sec = float(s.AI_DECISION_TIMEOUT_SECONDS or 6.0)
+    except Exception:
+        api_key = os.environ.get("AI_API_KEY") or os.environ.get("OPENROUTER_KEY") or os.environ.get("ANTHROPIC_API_KEY") or ""
+        model = os.environ.get("AI_DECISION_MODEL") or os.environ.get("AI_MODEL") or "openrouter/qwen/qwen3-30b-a3b-instruct-2507"
+        base_url = os.environ.get("AI_BASE_URL") or base_url
+        provider = (os.environ.get("AI_PROVIDER") or "openrouter").lower()
+
     if not api_key:
         return []
 
-    import litellm
-
-    model = os.environ.get("AI_MODEL", "openrouter/qwen/qwen3-30b-a3b-instruct-2507")
-    base_url = os.environ.get("AI_BASE_URL", "https://openrouter.ai/api/v1")
+    if provider == "openrouter" and model and not model.startswith("openrouter/"):
+        model = f"openrouter/{model}"
+    use_openrouter = provider == "openrouter" or model.startswith("openrouter/")
 
     user_prompt = json.dumps(
         {
@@ -153,19 +180,32 @@ async def extract_governance_actions(
     )
 
     try:
-        resp = await litellm.acompletion(
-            model=model,
-            api_key=api_key,
-            api_base=base_url if "openrouter" in model else None,
-            messages=[
+        litellm.drop_params = True
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "api_key": api_key,
+            "messages": [
                 {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            temperature=0.0,
-            response_format={"type": "json_object"},
-            timeout=10.0,
-        )
-        raw = resp.choices[0].message.content or "{}"
+            "temperature": 0.0,
+            "response_format": {"type": "json_object"},
+            "timeout": timeout_sec,
+            "num_retries": 0,
+            "max_retries": 0,
+        }
+        if use_openrouter:
+            kwargs["api_base"] = base_url.rstrip("/")
+            kwargs["extra_headers"] = {
+                "HTTP-Referer": "https://neos.primusneo.com",
+                "X-Title": "NEOS Live Governance Agent",
+            }
+        async with asyncio.timeout(timeout_sec + 1.0):
+            resp = await litellm.acompletion(**kwargs)
+        raw = (resp.choices[0].message.content or "{}").strip()
+        # Strip <think>...</think> blocks and markdown code fences (common on Qwen3 / OpenRouter)
+        raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
         parsed = json.loads(raw)
         actions = parsed.get("actions")
         return actions if isinstance(actions, list) else []
