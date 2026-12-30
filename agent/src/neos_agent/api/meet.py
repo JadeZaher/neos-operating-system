@@ -289,7 +289,9 @@ async def _stage_and_maybe_execute_draft(
     member = await session.scalar(
         select(Member).where(Member.user_id == target_user_id, Member.ecosystem_id == ms.ecosystem_id)
     )
-    if member is None:
+    event = await session.get(GovernanceEvent, ms.event_id)
+    is_onboarding_allowed = bool(event and event.is_join_event and tool_name == "join_ecosystem")
+    if member is None and not is_onboarding_allowed:
         return None, "Speaker is not a member of this ecosystem", 403
 
     draft = MeetingActionDraft(
@@ -297,7 +299,7 @@ async def _stage_and_maybe_execute_draft(
         meeting_session_id=ms.id,
         ecosystem_id=ms.ecosystem_id,
         target_user_id=target_user_id,
-        target_member_id=member.id,
+        target_member_id=member.id if member else None,
         tier=tier,
         mcp_tool_name=tool_name,
         mcp_arguments=arguments,
@@ -484,7 +486,7 @@ async def download_event_ics_invite(request: Request, event_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == event.ecosystem_id)
         )
-        if member is None:
+        if member is None and not event.is_join_event:
             return json({"error": "Ecosystem membership required"}, status=403)
 
         origin = f"{request.scheme}://{request.host}" if request.host else ""
@@ -520,7 +522,7 @@ async def email_event_ics_invite(request: Request, event_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == event.ecosystem_id)
         )
-        if member is None:
+        if member is None and not event.is_join_event:
             return json({"error": "Ecosystem membership required"}, status=403)
 
         from neos_agent.db.models import EventRsvp
@@ -568,7 +570,7 @@ async def join_event_meeting(request: Request, event_id: uuid.UUID):
                 Member.ecosystem_id == event.ecosystem_id,
             )
         )
-        if member is None:
+        if member is None and not event.is_join_event:
             return json({"error": "Ecosystem membership required to join this meeting"}, status=403)
 
         ms = await session.scalar(
@@ -606,7 +608,9 @@ async def join_event_meeting(request: Request, event_id: uuid.UUID):
         display_name = getattr(member, "display_name", None) or getattr(user, "display_name", None) or getattr(user, "username", None) or str(user.id)
         metadata = {
             "neos_user_id": str(user.id),
-            "member_id": str(member.id),
+            "member_id": str(member.id) if member else None,
+            "is_onboarding_guest": member is None,
+            "is_join_event": bool(event.is_join_event),
             "ecosystem_id": str(event.ecosystem_id),
             "event_id": str(event.id),
             "meeting_session_id": str(ms.id),
@@ -642,6 +646,8 @@ async def join_event_meeting(request: Request, event_id: uuid.UUID):
                     "description": event.description,
                     "ecosystem_id": str(event.ecosystem_id),
                     "event_type": event.event_type,
+                    "is_join_event": bool(event.is_join_event),
+                    "is_onboarding_guest": member is None,
                     "start_at": event.start_at.isoformat() if event.start_at else None,
                     "end_at": event.end_at.isoformat() if event.end_at else None,
                     "linked_record_kind": event.linked_record_kind,
@@ -668,7 +674,8 @@ async def get_meeting_session(request: Request, session_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == ms.ecosystem_id)
         )
-        if member is None:
+        event = await session.get(GovernanceEvent, ms.event_id)
+        if member is None and not (event and event.is_join_event):
             return json({"error": "Ecosystem membership required"}, status=403)
 
         seg_rows = (
@@ -712,7 +719,8 @@ async def update_meeting_session(request: Request, session_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == ms.ecosystem_id)
         )
-        if member is None:
+        event = await session.get(GovernanceEvent, ms.event_id)
+        if member is None and not (event and event.is_join_event):
             return json({"error": "Ecosystem membership required"}, status=403)
 
         if isinstance(body.get("transcript_enabled"), bool):
@@ -761,7 +769,8 @@ async def append_member_segment(request: Request, session_id: uuid.UUID):
         member = await session.scalar(
             select(Member).where(Member.user_id == user.id, Member.ecosystem_id == ms.ecosystem_id)
         )
-        if member is None:
+        event = await session.get(GovernanceEvent, ms.event_id)
+        if member is None and not (event and event.is_join_event):
             return json({"error": "Ecosystem membership required"}, status=403)
         if not ms.transcript_enabled:
             return json({"persisted": False, "reason": "transcript_disabled"}, status=200)
@@ -777,7 +786,7 @@ async def append_member_segment(request: Request, session_id: uuid.UUID):
             meeting_session_id=ms.id,
             sequence_num=int(max_seq or 0) + 1,
             user_id=user.id,
-            member_id=member.id,
+            member_id=member.id if member else None,
             speaker_name=speaker_name[:200],
             text=text_val,
         )

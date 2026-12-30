@@ -42,6 +42,8 @@ Allowed mcp_tool_name values:
   - "create_agreement": {"ecosystem_id": str, "title": str, "type": str, "text": str}
   - "attest_agreement_consent": {"agreement_id": str, "attestation": str}
   - "transition_agreement": {"agreement_id": str, "status": str, "evidence": str}
+  - "create_governance_health_audit": {"ecosystem_id": str, "audit_scope": str, "findings": str, "overall_health": "healthy"|"attention_needed"|"at_risk"}
+  - "join_ecosystem": {"ecosystem_id": str}
   - "post_share_need": {"domain": str, "type": "share"|"need", "title": str, "description": str}
   - "respond_to_share_need": {"post": str, "message": str}
 

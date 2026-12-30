@@ -55,6 +55,7 @@ from neos_agent.db.models import (
     DecisionRecord,
     Ecosystem,
     EcosystemBridgeLink,
+    GovernanceHealthAudit,
     Member,
     MemberBridgeLink,
     Proposal,
@@ -1525,6 +1526,42 @@ async def preview_my_automation_rule(rule_id: str, ctx: Context) -> dict:
             if not can_administer_ecosystem(member, rule.ecosystem_id):
                 raise ValueError("Only ecosystem stewards may preview ecosystem automation rules")
         return await preview_automation_rule(s, rule)
+
+
+@mcp.tool()
+async def create_governance_health_audit(
+    ecosystem_id: str,
+    audit_scope: str,
+    findings: str,
+    ctx: Context,
+    overall_health: str = "healthy",
+) -> dict:
+    """Create a Layer VII Governance Health Audit draft for an ecosystem."""
+    caller = await _caller(ctx)
+    eco_uuid = uuid.UUID(ecosystem_id)
+    async with _db()() as s:
+        member = await _participant(s, caller.user_id, eco_uuid)
+        audit = GovernanceHealthAudit(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_uuid,
+            audit_id=f"GHA-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
+            audit_date=date.today(),
+            auditor=member.display_name,
+            audit_scope=audit_scope[:255],
+            findings=findings,
+            overall_health=overall_health[:50],
+            status="draft",
+        )
+        s.add(audit)
+        await s.commit()
+        return {
+            "id": str(audit.id),
+            "audit_id": audit.audit_id,
+            "ecosystem_id": str(audit.ecosystem_id),
+            "audit_scope": audit.audit_scope,
+            "overall_health": audit.overall_health,
+            "status": audit.status,
+        }
 
 
 @mcp.tool()

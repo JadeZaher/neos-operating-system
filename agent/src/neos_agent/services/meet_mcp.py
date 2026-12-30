@@ -48,6 +48,8 @@ CONFIRM_REQUIRED_TOOLS: frozenset[str] = frozenset({
     "approve_collaboration",
     "end_collaboration",
     "review_collaboration",
+    "join_ecosystem",
+    "create_governance_health_audit",
 })
 
 ALLOWED_MEETING_TOOLS: frozenset[str] = AUTO_LOG_TOOLS | CONFIRM_REQUIRED_TOOLS
@@ -60,6 +62,7 @@ CONFIRM_PARAM_TOOLS: frozenset[str] = frozenset({
     "transition_proposal",
     "respond_to_share_need",
     "end_collaboration",
+    "join_ecosystem",
 })
 
 
