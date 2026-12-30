@@ -16,9 +16,11 @@ from typing import Literal
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Resolve .env relative to this file so it works regardless of CWD
+# Resolve .env files relative to this file so it works regardless of CWD.
+# Monorepo root .env is loaded first; agent/.env overrides it when present.
 _AGENT_DIR = Path(__file__).resolve().parent.parent.parent  # agent/
-_ENV_FILE = _AGENT_DIR / ".env"
+_ROOT_ENV_FILE = _AGENT_DIR.parent.parent / ".env"          # NEOS/.env
+_ENV_FILE = _AGENT_DIR / ".env"                             # agent/.env
 
 _logger = logging.getLogger(__name__)
 
@@ -119,8 +121,19 @@ class Settings(BaseSettings):
     TWILIO_MESSAGING_SERVICE_SID: str = ""
     TWILIO_VERIFY_SERVICE_SID: str = ""
 
+    # LiveKit Cloud + Deepgram STT + NEOS MCP live meeting bridge (empty = disabled)
+    LIVEKIT_URL: str = "wss://neos-25pkcq7u.livekit.cloud"
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
+    DEEPGRAM_API_KEY: str = ""
+    NEOS_MCP_URL: str = "http://localhost:8100/mcp"
+    NEOS_API_INTERNAL_URL: str = "http://localhost:8000"
+    NEOS_MEET_WORKER_SECRET: str = ""
+    # Dedicated system User UUID with active NodeAdmin assignment for audited A2A governance actions
+    MEET_SYSTEM_AGENT_USER_ID: str = ""
+
     model_config = SettingsConfigDict(
-        env_file=str(_ENV_FILE),
+        env_file=(str(_ROOT_ENV_FILE), str(_ENV_FILE)),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",

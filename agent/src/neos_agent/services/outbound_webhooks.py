@@ -41,6 +41,9 @@ WEBHOOK_EVENT_CATALOG = frozenset({
     "proposal.created",
     "proposal.entered_consent",
     "event.starting_soon",
+    "meeting.started",
+    "meeting.ended",
+    "meeting.action_executed",
     "newcomer.joined",
     "webhook.test",
 })

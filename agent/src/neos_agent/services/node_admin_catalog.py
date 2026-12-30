@@ -58,6 +58,7 @@ WRITABLE = {
     "circle_charters": "ecosystem_id domain_id title status is_primary version sections required_badges joining_note completeness",
     "circle_charter_members": "charter_id member_id role",
     "circle_charter_petitions": "ecosystem_id target_charter_id source_charter_id message status",
+    "meeting_sessions": "event_id ecosystem_id status transcript_enabled execution_mode ended_at",
 }
 WRITABLE["ecosystems"] += " uaf_agreement_id lock_direct_agreement_edits canon_pack_slug"
 WRITABLE["agreements"] += " act_policy plain_summary canon_pack_slug"
@@ -71,6 +72,7 @@ EVIDENCE = frozenset({
     "consent_integration_rounds", "consent_objections_addressed", "test_reports", "test_success_criteria",
     "decision_dissent_records", "decision_participants", "decision_semantic_tags", "collaboration_approvals",
     "quiz_results", "conversation_links", "proposal_temperature_polls", "circle_charter_solution_marks",
+    "meeting_transcript_segments", "meeting_action_drafts",
 })
 SECURITY = frozenset({
     "auth_sessions", "auth_challenges", "agent_tokens", "push_subscriptions",

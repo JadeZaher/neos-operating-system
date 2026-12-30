@@ -33,9 +33,14 @@ dependencies = [
     "mistune>=3.0",
     "nh3>=0.2",
     "mcp>=1,<2",  # mcp_server.py (FastMCP); 2.x removed mcp.server.fastmcp
+    "livekit-api>=0.8",
 ]
 
 [project.optional-dependencies]
+meet = [
+    "livekit-agents>=1.0",
+    "livekit-plugins-deepgram>=1.0",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
