@@ -168,6 +168,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     from neos_agent.api.agent_tokens import agent_tokens_api_bp
     from neos_agent.api.calendar import automations_api_bp, calendar_api_bp
     from neos_agent.api.meet import meet_api_bp
+    from neos_agent.api.projects import projects_api_bp
     from neos_agent.api.my_decisions import my_decisions_api_bp
     from neos_agent.api.next_steps import next_steps_api_bp
     from neos_agent.api.node_admin import node_admin_api_bp
@@ -220,6 +221,7 @@ def create_app(settings: "Settings | None" = None) -> Sanic:
     app.blueprint(agent_tokens_api_bp)
     app.blueprint(calendar_api_bp)
     app.blueprint(meet_api_bp)
+    app.blueprint(projects_api_bp)
     app.blueprint(automations_api_bp)
     app.blueprint(my_decisions_api_bp)
     app.blueprint(next_steps_api_bp)

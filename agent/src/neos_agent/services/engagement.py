@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from neos_agent.api.errors import ApiError
 from neos_agent.db.models import (
     Agreement, AuthSession, CircleMembership, Collaboration, Conversation, ConversationParticipant, Domain, Ecosystem,
-    GovernanceEvent, GovernanceHealthAudit, MeetingActionDraft, MeetingSession, Member, Proposal, QuizAssignment, SharesNeeds, Team, TeamMembership, User,
+    GovernanceEvent, GovernanceHealthAudit, MeetingActionDraft, MeetingSession, Member, Project, Proposal, QuizAssignment, SharesNeeds, Team, TeamMembership, User, WorkItem,
 )
 from neos_agent.db.models.engagement import (
     EngagementEvent, EngagementInboxItem, EngagementPreference, EngagementPushDevice,
@@ -28,7 +28,8 @@ SCOPE_MODELS = {"ecosystem": Ecosystem, "domain": Domain, "team": Team, "proposa
                 "agreement": Agreement, "share": SharesNeeds, "collaboration": Collaboration,
                 "conversation": Conversation, "event": GovernanceEvent,
                 "audit": GovernanceHealthAudit, "quiz_assignment": QuizAssignment,
-                "member": Member, "meeting": MeetingSession, "meeting_draft": MeetingActionDraft}
+                "member": Member, "meeting": MeetingSession, "meeting_draft": MeetingActionDraft,
+                "project": Project, "work_item": WorkItem}
 REASONS = {"community": "You belong to this community.", "follow": "You follow this community or item.",
            "direct": "You participate in this conversation."}
 
@@ -232,6 +233,10 @@ def source_url(kind, ident):
         return "/calendar?event=" + str(ident)
     if kind in {"meeting", "meeting_draft"}:
         return "/calendar"
+    if kind == "project":
+        return "/projects/" + str(ident)
+    if kind == "work_item":
+        return "/projects?item=" + str(ident)
     if kind == "audit":
         return "/safeguards"
     if kind == "quiz_assignment":

@@ -59,6 +59,11 @@ from neos_agent.db.models import (
     GovernanceHealthAudit,
     Member,
     NodeAdminAction,
+    Project,
+    ProjectGovernanceLink,
+    WorkItem,
+    WorkItemLink,
+    WorkItemTimeEntry,
     MemberBridgeLink,
     Proposal,
     TestReport,
@@ -1740,6 +1745,254 @@ async def node_operator_inspect_resource(
             source="agent",
         )
         raise ValueError(exc.message) from exc
+
+
+@mcp.tool()
+async def list_projects(ecosystem_id: str, ctx: Context, status: str | None = None) -> list[dict]:
+    """List shared Kanban projects in an ecosystem."""
+    caller = await _caller(ctx)
+    eco_uuid = uuid.UUID(ecosystem_id)
+    async with _db()() as s:
+        await _participant(s, caller.user.id, eco_uuid)
+        stmt = select(Project).where(Project.ecosystem_id == eco_uuid).order_by(Project.updated_at.desc())
+        if status:
+            stmt = stmt.where(Project.status == status)
+        rows = (await s.scalars(stmt)).all()
+        return [
+            {
+                "id": str(p.id),
+                "project_key": p.project_key,
+                "name": p.name,
+                "status": p.status,
+                "domain_id": str(p.domain_id) if p.domain_id else None,
+                "swimlane_mode": p.swimlane_mode,
+            }
+            for p in rows
+        ]
+
+
+@mcp.tool()
+async def create_project(
+    ecosystem_id: str,
+    name: str,
+    project_key: str,
+    ctx: Context,
+    description: str | None = None,
+    domain_id: str | None = None,
+) -> dict:
+    """Create a new ecosystem Kanban project (steward/mod+ or domain steward only)."""
+    from neos_agent.api import policy
+    from neos_agent.services.projects import normalize_project_key
+    from neos_agent.db.models.projects import default_status_columns
+
+    caller = await _caller(ctx)
+    eco_uuid = uuid.UUID(ecosystem_id)
+    key = normalize_project_key(project_key)
+    async with _db()() as s:
+        member = await _participant(s, caller.user.id, eco_uuid)
+        dom_uuid = uuid.UUID(domain_id) if domain_id else None
+        is_steward = policy.can_administer_ecosystem(member, eco_uuid) or getattr(member, "role", None) in {"mod", "admin", "owner"}
+        is_dom_steward = False
+        if dom_uuid:
+            dom = await s.get(Domain, dom_uuid)
+            is_dom_steward = bool(dom and dom.ecosystem_id == eco_uuid and dom.steward_id == member.id)
+        if not (is_steward or is_dom_steward):
+            raise PermissionError("Ecosystem steward (mod+) or domain steward role required to create a project")
+        proj = Project(
+            id=uuid.uuid4(),
+            ecosystem_id=eco_uuid,
+            domain_id=dom_uuid,
+            project_key=key,
+            next_item_seq=1,
+            name=name.strip()[:200],
+            description=(description or "").strip() or None,
+            status="active",
+            lead_member_id=member.id,
+            created_by_member_id=member.id,
+            status_columns=default_status_columns(),
+            custom_field_defs=[],
+        )
+        s.add(proj)
+        await s.commit()
+        return {"id": str(proj.id), "project_key": proj.project_key, "name": proj.name, "ecosystem_id": str(eco_uuid)}
+
+
+@mcp.tool()
+async def create_work_item(
+    project_id: str,
+    title: str,
+    ctx: Context,
+    item_type: str = "task",
+    status_key: str | None = None,
+    priority: str = "medium",
+    description: str | None = None,
+    estimated_hours: float | None = None,
+    story_points: float | None = None,
+    due_at: str | None = None,
+    linked_governance_kind: str | None = None,
+    linked_governance_id: str | None = None,
+) -> dict:
+    """Create an Epic, Feature, or Task on a project's Kanban board (accepts project UUID or project_key)."""
+    from neos_agent.services.projects import column_map_for, parse_iso_utc, validate_governance_target
+
+    caller = await _caller(ctx)
+    async with _db()() as s:
+        proj = await _resolve(s, Project, project_id, "project_key")
+        if proj is None:
+            raise ValueError(f"Project not found: {project_id}")
+        member = await _participant(s, caller.user.id, proj.ecosystem_id)
+        cols = column_map_for(proj)
+        col_key = (status_key or next(iter(cols.keys()))).strip().lower()
+        if col_key not in cols:
+            raise ValueError(f"Unknown status_key '{col_key}'")
+        seq = int(proj.next_item_seq or 1)
+        proj.next_item_seq = seq + 1
+        biz_id = f"{proj.project_key}-{seq}"
+        item = WorkItem(
+            id=uuid.uuid4(),
+            project_id=proj.id,
+            ecosystem_id=proj.ecosystem_id,
+            business_id=biz_id,
+            item_type=item_type if item_type in {"epic", "feature", "task"} else "task",
+            domain_id=proj.domain_id,
+            title=title.strip()[:300],
+            description=(description or "").strip() or None,
+            acceptance_criteria=[],
+            status_key=col_key,
+            status_category=cols[col_key]["category"],
+            priority=priority if priority in {"critical", "high", "medium", "low"} else "medium",
+            reporter_member_id=member.id,
+            assignee_member_id=member.id,
+            estimated_hours=estimated_hours,
+            remaining_hours=estimated_hours,
+            story_points=story_points,
+            due_at=parse_iso_utc(due_at) if due_at else None,
+        )
+        s.add(item)
+        await s.flush()
+        if linked_governance_kind and linked_governance_id:
+            tid = uuid.UUID(linked_governance_id)
+            await validate_governance_target(
+                s, ecosystem_id=proj.ecosystem_id, target_kind=linked_governance_kind, target_id=tid
+            )
+            s.add(
+                ProjectGovernanceLink(
+                    id=uuid.uuid4(),
+                    ecosystem_id=proj.ecosystem_id,
+                    project_id=proj.id,
+                    work_item_id=item.id,
+                    target_kind=linked_governance_kind,
+                    target_id=tid,
+                    relation_type="implements",
+                    created_by_member_id=member.id,
+                )
+            )
+        await s.commit()
+        return {
+            "id": str(item.id),
+            "business_id": item.business_id,
+            "project_id": str(proj.id),
+            "title": item.title,
+            "status_key": item.status_key,
+            "priority": item.priority,
+        }
+
+
+@mcp.tool()
+async def update_work_item(
+    item_id: str,
+    ctx: Context,
+    status_key: str | None = None,
+    priority: str | None = None,
+    title: str | None = None,
+    estimated_hours: float | None = None,
+    remaining_hours: float | None = None,
+    due_at: str | None = None,
+) -> dict:
+    """Move or update a Kanban work item (accepts UUID or business_id like GOV-14)."""
+    from neos_agent.services.projects import column_map_for, parse_iso_utc
+    from neos_agent.db.models._base import naive_utc_now
+
+    caller = await _caller(ctx)
+    async with _db()() as s:
+        item = await _resolve(s, WorkItem, item_id, "business_id")
+        if item is None:
+            raise ValueError(f"Work item not found: {item_id}")
+        await _participant(s, caller.user.id, item.ecosystem_id)
+        proj = await s.get(Project, item.project_id)
+        if title:
+            item.title = title.strip()[:300]
+        if priority in {"critical", "high", "medium", "low"}:
+            item.priority = priority
+        if estimated_hours is not None:
+            item.estimated_hours = estimated_hours
+        if remaining_hours is not None:
+            item.remaining_hours = remaining_hours
+        if due_at is not None:
+            item.due_at = parse_iso_utc(due_at)
+        if status_key and proj is not None:
+            cols = column_map_for(proj)
+            sk = status_key.strip().lower().replace(" ", "_")
+            if sk not in cols:
+                raise ValueError(f"Unknown status_key '{sk}'")
+            item.status_key = sk
+            item.status_category = cols[sk]["category"]
+            if item.status_category == "done":
+                item.completed_at = item.completed_at or naive_utc_now()
+                item.remaining_hours = 0.0
+            else:
+                item.completed_at = None
+        await s.commit()
+        return {
+            "id": str(item.id),
+            "business_id": item.business_id,
+            "status_key": item.status_key,
+            "status_category": item.status_category,
+            "title": item.title,
+        }
+
+
+@mcp.tool()
+async def log_work_item_effort(
+    item_id: str,
+    hours: float,
+    ctx: Context,
+    remaining_hours: float | None = None,
+    note: str | None = None,
+) -> dict:
+    """Log effort hours on a work item (accepts UUID or business_id like GOV-14)."""
+    if not (0 < hours <= 240):
+        raise ValueError("hours must be between 0 and 240")
+    caller = await _caller(ctx)
+    async with _db()() as s:
+        item = await _resolve(s, WorkItem, item_id, "business_id")
+        if item is None:
+            raise ValueError(f"Work item not found: {item_id}")
+        member = await _participant(s, caller.user.id, item.ecosystem_id)
+        item.logged_hours = round(float(item.logged_hours or 0.0) + float(hours), 2)
+        if remaining_hours is not None:
+            item.remaining_hours = max(0.0, float(remaining_hours))
+        else:
+            base = item.remaining_hours if item.remaining_hours is not None else float(item.estimated_hours or 0.0)
+            item.remaining_hours = round(max(0.0, base - float(hours)), 2)
+        te = WorkItemTimeEntry(
+            id=uuid.uuid4(),
+            work_item_id=item.id,
+            project_id=item.project_id,
+            ecosystem_id=item.ecosystem_id,
+            member_id=member.id,
+            hours=float(hours),
+            remaining_hours_after=item.remaining_hours,
+            note=(note or "").strip()[:500] or None,
+        )
+        s.add(te)
+        await s.commit()
+        return {
+            "time_entry_id": str(te.id),
+            "business_id": item.business_id,
+            "logged_hours": item.logged_hours,
+            "remaining_hours": item.remaining_hours,
+        }
 
 
 @mcp.tool()

@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 AUTO_LOG_TOOLS: frozenset[str] = frozenset({
     "record_proposal_advice",
     "list_node_admin_audit",
+    "list_projects",
+    "log_work_item_effort",
 })
 
 # Tier 2: Proposals, consent, agreements, and shares/needs — always require 1-tap Confirm.
@@ -55,6 +57,9 @@ CONFIRM_REQUIRED_TOOLS: frozenset[str] = frozenset({
     "update_domain",
     "update_ecosystem_settings",
     "node_operator_inspect_resource",
+    "create_project",
+    "create_work_item",
+    "update_work_item",
 })
 
 ALLOWED_MEETING_TOOLS: frozenset[str] = AUTO_LOG_TOOLS | CONFIRM_REQUIRED_TOOLS

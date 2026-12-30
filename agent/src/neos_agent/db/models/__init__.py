@@ -118,6 +118,14 @@ from .charter_pool import (  # noqa: F401
 )
 from .webhooks import OutboundWebhook, OutboundWebhookDelivery  # noqa: F401
 from .meetings import MeetingActionDraft, MeetingSession, MeetingTranscriptSegment  # noqa: F401
+from .projects import (  # noqa: F401
+    Project,
+    ProjectGovernanceLink,
+    ProjectIteration,
+    WorkItem,
+    WorkItemLink,
+    WorkItemTimeEntry,
+)
 
 from sqlalchemy import select as _select
 from sqlalchemy.orm import column_property as _column_property
@@ -202,4 +210,5 @@ __all__ = [
     "CircleCharter", "CircleCharterMember", "CircleCharterSolutionMark", "CircleCharterPetition",
     "OutboundWebhook", "OutboundWebhookDelivery",
     "MeetingSession", "MeetingTranscriptSegment", "MeetingActionDraft",
+    "Project", "ProjectIteration", "WorkItem", "WorkItemLink", "ProjectGovernanceLink", "WorkItemTimeEntry",
 ]

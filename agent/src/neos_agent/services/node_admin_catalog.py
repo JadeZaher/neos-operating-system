@@ -59,6 +59,11 @@ WRITABLE = {
     "circle_charter_members": "charter_id member_id role",
     "circle_charter_petitions": "ecosystem_id target_charter_id source_charter_id message status",
     "meeting_sessions": "event_id ecosystem_id status transcript_enabled execution_mode ended_at",
+    "projects": "ecosystem_id domain_id project_key name description status visibility lead_member_id swimlane_mode status_columns custom_field_defs start_at target_end_at",
+    "project_iterations": "project_id ecosystem_id name goal status start_at end_at capacity_hours sort_order",
+    "work_items": "project_id ecosystem_id item_type parent_id domain_id iteration_id title description acceptance_criteria status_key status_category priority sort_order assignee_member_id tags custom_fields start_at due_at completed_at story_points estimated_hours logged_hours remaining_hours archived_at",
+    "work_item_links": "ecosystem_id source_item_id target_item_id link_type note",
+    "project_governance_links": "ecosystem_id project_id work_item_id target_kind target_id relation_type note",
 }
 WRITABLE["ecosystems"] += " uaf_agreement_id lock_direct_agreement_edits canon_pack_slug"
 WRITABLE["agreements"] += " act_policy plain_summary canon_pack_slug"
@@ -73,6 +78,7 @@ EVIDENCE = frozenset({
     "decision_dissent_records", "decision_participants", "decision_semantic_tags", "collaboration_approvals",
     "quiz_results", "conversation_links", "proposal_temperature_polls", "circle_charter_solution_marks",
     "meeting_transcript_segments", "meeting_action_drafts",
+    "work_item_time_entries",
 })
 SECURITY = frozenset({
     "auth_sessions", "auth_challenges", "agent_tokens", "push_subscriptions",

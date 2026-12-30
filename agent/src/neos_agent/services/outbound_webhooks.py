@@ -44,6 +44,10 @@ WEBHOOK_EVENT_CATALOG = frozenset({
     "meeting.started",
     "meeting.ended",
     "meeting.action_executed",
+    "project.created",
+    "work_item.created",
+    "work_item.moved",
+    "work_item.completed",
     "newcomer.joined",
     "webhook.test",
 })

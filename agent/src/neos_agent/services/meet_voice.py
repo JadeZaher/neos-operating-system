@@ -158,7 +158,60 @@ def parse_fast_voice_command(
             }
         ]
 
-    # 9. Record advice on linked proposal
+    # 9. Log effort hours on a work item: "log 2.5 hours on GOV-14 for ..."
+    m = re.match(
+        r"^(?:log|record)\s+(\d+(?:\.\d+)?)\s+hours?\s+on\s+([A-Za-z]+-\d+)(?:\s+(?:for|note)\s+(.+))?$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m:
+        hrs = float(m.group(1))
+        bid = m.group(2).upper()
+        note = (m.group(3) or "").strip() or None
+        return [
+            {
+                "mcp_tool_name": "log_work_item_effort",
+                "mcp_arguments": {"item_id": bid, "hours": hrs, "note": note},
+                "summary": f"Log {hrs}h on {bid}",
+            }
+        ]
+
+    # 10. Move Kanban work item: "move task GOV-14 to in progress"
+    m = re.match(
+        r"^(?:move|set)\s+(?:task|item|card|feature|epic)\s+([A-Za-z]+-\d+)\s+to\s+([A-Za-z0-9_\s-]+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m:
+        bid = m.group(1).upper()
+        sk = re.sub(r"[\s-]+", "_", m.group(2).strip().lower())
+        return [
+            {
+                "mcp_tool_name": "update_work_item",
+                "mcp_arguments": {"item_id": bid, "status_key": sk},
+                "summary": f"Move {bid} -> {sk}",
+            }
+        ]
+
+    # 11. Create Kanban work item: "create task <title> in project <KEY>"
+    m = re.match(
+        r"^(?:create|add|new)\s+(epic|feature|task)\s+(.+?)\s+in\s+project\s+([A-Za-z0-9_-]+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m:
+        itype = m.group(1).lower()
+        title = m.group(2).strip(" .")
+        proj_ref = m.group(3).strip().upper()
+        return [
+            {
+                "mcp_tool_name": "create_work_item",
+                "mcp_arguments": {"project_id": proj_ref, "item_type": itype, "title": title[:300]},
+                "summary": f"Create {itype} in {proj_ref}: {title[:120]}",
+            }
+        ]
+
+    # 12. Record advice on linked proposal
     m = re.match(r"^(?:log|record|add)\s+advice\s+(.+)$", cleaned, re.IGNORECASE)
     if m and linked_record_kind == "proposal" and linked_record_id:
         advice = m.group(1).strip()
